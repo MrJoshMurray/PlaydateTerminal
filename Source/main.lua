@@ -16,6 +16,7 @@ local gfx <const> = playdate.graphics
 -- Pressing A skips it.
 local DIAL_SCREEN_MIN_MS <const> = 5000
 local BLINK_MS <const> = 530
+local CHEER_MS <const> = 1500 -- and long enough to see Modem-kun celebrate
 local TOAST_MS <const> = 4000
 
 local VIEW_LABELS = { "80 col", "50 col", "Viewdata" }
@@ -35,6 +36,7 @@ local viewMenuItem = nil
 local target = nil        -- the entry last called
 local dialling = false    -- the dialling screen is up
 local dialStart = 0
+local connectedAt = 0
 local lastState = "idle"
 local toastText, toastUntil = nil, 0
 
@@ -131,7 +133,8 @@ local function updateDialling(state, now)
     elseif state == "failed" then
         if a then dial(target) end
     elseif state == "connected" or state == "closed" then
-        if a or now - dialStart >= DIAL_SCREEN_MIN_MS then dialling = false end
+        local shown = now - dialStart >= DIAL_SCREEN_MIN_MS and now - connectedAt >= CHEER_MS
+        if a or shown then dialling = false end
     end
 end
 
@@ -158,6 +161,7 @@ function playdate.update()
     if state ~= lastState then
         -- Locking the Playdate drops Wi-Fi, so stay awake during a call.
         playdate.setAutoLockDisabled(state == "connected")
+        if state == "connected" then connectedAt = now end
         if state == "closed" then
             keyboardUI:hide()
             toast("Call ended. Press B for the directory.")

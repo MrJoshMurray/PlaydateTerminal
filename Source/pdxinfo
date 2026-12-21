@@ -4,3 +4,4 @@ description=ANSI/VT100 and Viewdata terminal for Playdate
 bundleID=com.example.playdateterminal
 version=1.1.0
 buildNumber=2
+imagePath=launcher

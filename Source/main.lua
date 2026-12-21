@@ -18,6 +18,7 @@ local DIAL_SCREEN_MIN_MS <const> = 5000
 local BLINK_MS <const> = 530
 local CHEER_MS <const> = 1500 -- and long enough to see Modem-kun celebrate
 local TOAST_MS <const> = 4000
+local SPLASH_MS <const> = 2000
 
 local VIEW_LABELS = { "80 col", "50 col", "Viewdata" }
 local VIEW_FOR_LABEL = { ["80 col"] = "80", ["50 col"] = "50", ["Viewdata"] = "viewdata" }
@@ -153,8 +154,26 @@ local function drawToast(now)
     toastFont:drawText(toastText, x + 10, 11)
 end
 
+-- Keeps the launch picture up for a moment. Any button skips it.
+local splash = gfx.image.new("launcher/launchImage")
+local splashUntil = nil
+
+local function updateSplash(now)
+    splashUntil = splashUntil or now + SPLASH_MS
+    local _, pressed = playdate.getButtonState()
+    if now >= splashUntil or pressed ~= 0 then
+        splash = nil
+    else
+        splash:draw(0, 0)
+    end
+end
+
 function playdate.update()
     local now = playdate.getCurrentTimeMilliseconds()
+    if splash then
+        updateSplash(now)
+        return
+    end
     term_poll()
 
     local state, errorText = term_state()

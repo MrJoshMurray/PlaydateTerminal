@@ -57,6 +57,9 @@ int main(void) {
     vt("UTF-8 line drawing", "\xe2\x94\x80x", "\xc4x", "", "", "");
     vt("UTF-8 BOM ignored", "\xef\xbb\xbfx", "x", "", "", "");
     vt("raw CP437 box", "\xda\xc4\xbf \xc9\xcd\xbb", "\xda\xc4\xbf \xc9\xcd\xbb", "", "", "");
+    vt("UTF-8 lookalikes", "\xc2\xa6\xc3\x80\xc2\xa9", "|Ac", "", "", "");
+    vt("raw CP437 tees and corners", "\xc4\xbf\xc4\xb4\xc5\xb3", "\xc4\xbf\xc4\xb4\xc5\xb3", "", "", "");
+    vt("UTF-8 once proven", "\xe2\x94\x80\xc5\xbc", "\xc4z", "", "", "");
     vt("DEC line drawing", "\x1b(0lqk\x1b(Bq", "\xda\xc4\xbfq", "", "", "");
     vt("alternate screen restores", "main\x1b[?1049hother\x1b[?1049l!", "main!", "", "", "");
     vt("private CSI ignored", "\x1b[>4;2m\x1b[!_ok", "ok", "", "", "");

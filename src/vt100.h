@@ -70,6 +70,7 @@ typedef struct {
 
     uint8_t utf8[4];
     int utf8_len, utf8_need;
+    bool utf8_seen; // the host has definitely sent UTF-8
 
     VTReplyCallback on_reply;
     void* user_data;

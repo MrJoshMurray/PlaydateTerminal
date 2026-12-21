@@ -83,6 +83,7 @@ void vt100_reset(VT100Context* vt) {
     vt->last_ch = ' ';
     vt->state = VT_STATE_TEXT;
     vt->utf8_len = vt->utf8_need = 0;
+    vt->utf8_seen = false;
     save_cursor(vt, &vt->saved);
     vt->alt_saved = vt->saved;
 }
@@ -153,12 +154,16 @@ static void put_cell(VT100Context* vt, uint8_t ch) {
     else vt->wrap_pending = vt->autowrap;
 }
 
-static int unicode_to_cp437(uint32_t u) {
+static int unicode_to_cp437(uint32_t u, bool* approx) {
+    *approx = false;
     if (u >= 32 && u < 127) return (int)u;
     int lo = 0, hi = (int)(sizeof(cp437_map) / sizeof(cp437_map[0])) - 1;
     while (lo <= hi) {
         int mid = (lo + hi) / 2;
-        if (cp437_map[mid].uni == u) return cp437_map[mid].cp;
+        if (cp437_map[mid].uni == u) {
+            *approx = cp437_map[mid].approx;
+            return cp437_map[mid].cp;
+        }
         if (cp437_map[mid].uni < u) lo = mid + 1;
         else hi = mid - 1;
     }
@@ -184,11 +189,15 @@ static void put_byte(VT100Context* vt, uint8_t b) {
             if (vt->utf8_len < vt->utf8_need) return;
             uint32_t u = vt->utf8[0] & (0x7F >> vt->utf8_need);
             for (int i = 1; i < vt->utf8_need; i++) u = (u << 6) | (vt->utf8[i] & 0x3F);
-            int cp = unicode_to_cp437(u);
-            if (cp < 0 && vt->utf8_need == 2) { // e.g. C4 BF is a CP437 corner
+            bool approx;
+            int cp = unicode_to_cp437(u, &approx);
+            // Two bytes could also be CP437 line art: C4 BF is a line and a corner.
+            bool line_art = b >= 0xB0 && (cp < 0 || approx);
+            if (vt->utf8_need == 2 && line_art && !vt->utf8_seen) {
                 flush_raw(vt);
                 return;
             }
+            if (vt->utf8_need == 3 && cp >= 0) vt->utf8_seen = true;
             vt->utf8_len = vt->utf8_need = 0;
             if (u == 0xFEFF || u == 0x200B || u == 0x200D || (u >= 0xFE00 && u <= 0xFE0F)) return;
             put_cell(vt, cp < 0 ? '?' : (uint8_t)cp);

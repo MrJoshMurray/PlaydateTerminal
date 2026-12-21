@@ -1,212 +1,212 @@
--- Source/keyboard.lua
--- On-screen keyboard and crank-based character helper for terminal input.
---
--- The keyboard is intentionally compact and Playdate-specific: it uses a small
--- set of buttons, supports symbol mode, and allows the crank to act as a very
--- quick character selector when needed.
+-- On-screen keyboard: D-pad or crank to move, A to press, B for backspace,
+-- hold B to close. Viewdata services get a number pad instead of letters.
 
-local graphics = playdate.graphics
+local gfx <const> = playdate.graphics
 
 VirtualKeyboard = {}
 VirtualKeyboard.__index = VirtualKeyboard
 
--- Layouts are stored as rows of key labels. Each row is rendered as a mini
--- keyboard strip, with the selected item highlighted.
-local QWERTY_KEYS = {
-    { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=" },
-    { "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "ESC" },
-    { "a", "s", "d", "f", "g", "h", "j", "k", "l", ";", "'", "ENTER" },
-    { "z", "x", "c", "v", "b", "n", "m", ",", ".", "/", "TAB" },
-    { "SPACE", "BACK", "SYM", "CRANK", "CLOSE" }
+VirtualKeyboard.TOP = 138 -- the terminal keeps everything above this line
+
+local HOLD_MS <const> = 500
+
+local LAYOUTS = {
+    abc = {
+        { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=" },
+        { "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "BACK" },
+        { "a", "s", "d", "f", "g", "h", "j", "k", "l", "'", "ENTER" },
+        { "SHIFT", "z", "x", "c", "v", "b", "n", "m", ",", ".", "/" },
+        { "SYM", "CTRL", "ESC", "TAB", "SPACE", "CLOSE" },
+    },
+    sym = {
+        { "!", "\"", "#", "$", "%", "^", "&", "*", "(", ")", "_", "+" },
+        { "~", "`", "{", "}", "[", "]", "|", "\\", ":", ";", "BACK" },
+        { "<", ">", "?", "@", "'", "-", "=", "/", "ENTER" },
+        { "LEFT", "DOWN", "UP", "RIGHT", "HOME", "END", "DEL" },
+        { "ABC", "CTRL", "ESC", "TAB", "SPACE", "CLOSE" },
+    },
+    pad = {
+        { "1", "2", "3", "BACK" },
+        { "4", "5", "6", "REVEAL" },
+        { "7", "8", "9", "ABC" },
+        { "*", "0", "#", "CLOSE" },
+    },
 }
 
-local SYMBOL_KEYS = {
-    { "!", "@", "#", "$", "%", "^", "&", "*", "(", ")", "_", "+" },
-    { "~", "`", "{", "}", "[", "]", "|", "\\", ":", "\"", "ESC" },
-    { "<", ">", "?", "/", "=", "-", "_", ";", "'", "ENTER" },
-    { "UP", "DOWN", "LEFT", "RIGHT", "TAB", "CTRL-C" },
-    { "SPACE", "BACK", "ABC", "CRANK", "CLOSE" }
+-- Key widths relative to a letter key; anything not listed is 1.
+local WEIGHTS = {
+    BACK = 2, ENTER = 2, SHIFT = 2, SPACE = 4, SYM = 1.5, ABC = 1.5, PAD = 1.5, CTRL = 1.5,
+    ESC = 1.5, TAB = 1.5, CLOSE = 2, REVEAL = 2,
 }
+
+local SEQUENCES = {
+    SPACE = " ", BACK = "\b", ENTER = "\r", ESC = "\27", TAB = "\t",
+    HOME = "\27[H", END = "\27[F", DEL = "\27[3~",
+}
+local ARROWS = { UP = "A", DOWN = "B", RIGHT = "C", LEFT = "D" }
 
 function VirtualKeyboard.new()
     local self = setmetatable({}, VirtualKeyboard)
+    self.font = gfx.font.new("/System/Fonts/Roobert-11-Medium") or gfx.getSystemFont()
     self.visible = false
-    self.mode = "QWERTY" -- "QWERTY" or "SYMBOL"
-    self.row = 2
-    self.col = 1
-    self.crank_char_idx = 1
-    self.crank_chars = "abcdefghijklmnopqrstuvwxyz0123456789. -:/_#@!"
-    self.crank_accumulator = 0
-    self.visible_y = 122
-    -- Small system font so key labels fit within the compact key rectangles
-    self.keyFont = graphics.font.new("/System/Fonts/Roobert-10-Bold")
+    self.keys = {}
+    self:setLayout("abc")
     return self
 end
 
-function VirtualKeyboard:toggle()
-    self.visible = not self.visible
+-- Works out where each key goes so that every row fills the screen width.
+function VirtualKeyboard:setLayout(name)
+    self.layout = name
+    self.shift, self.ctrl = false, false
+    self.rows = {}
+    self.rowH = 100 // #LAYOUTS[name]
+    for r, labels in ipairs(LAYOUTS[name]) do
+        local total = 0
+        local function weight(label)
+            return (name == "pad" and #label > 1) and 2 or WEIGHTS[label] or 1
+        end
+        for _, label in ipairs(labels) do total += weight(label) end
+        local row, used = {}, 0
+        for _, label in ipairs(labels) do
+            local x1 = 2 + math.floor(396 * used / total)
+            used += weight(label)
+            local x2 = 2 + math.floor(396 * used / total)
+            row[#row + 1] = { label = label, x = x1, w = x2 - x1, y = VirtualKeyboard.TOP + 2 + (r - 1) * self.rowH }
+        end
+        self.rows[r] = row
+    end
+    self.row, self.col = 1, 1
+    self.dirty = true
 end
 
-function VirtualKeyboard:show()
+function VirtualKeyboard:show(viewdata)
+    if self.viewdata ~= viewdata or not self.shownBefore then
+        self:setLayout(viewdata and "pad" or "abc")
+        if not viewdata then self.row = 2 end
+    end
+    self.shownBefore = true
+    self.viewdata = viewdata
     self.visible = true
+    self.dirty = true
+    self.bDownAt = nil
+    playdate.getCrankTicks(18) -- discard any turning done beforehand
 end
 
 function VirtualKeyboard:hide()
     self.visible = false
 end
 
-function VirtualKeyboard:getCurrentLayout()
-    if self.mode == "SYMBOL" then
-        return SYMBOL_KEYS
-    else
-        return QWERTY_KEYS
+function VirtualKeyboard:moveRow(step)
+    local key = self.rows[self.row][self.col]
+    local centre = key.x + key.w / 2
+    self.row = (self.row - 1 + step) % #self.rows + 1
+    local best = math.huge
+    for c, k in ipairs(self.rows[self.row]) do
+        local distance = math.abs(k.x + k.w / 2 - centre)
+        if distance < best then best, self.col = distance, c end
     end
 end
 
-function VirtualKeyboard:handleDPad()
-    local layout = self:getCurrentLayout()
-    if playdate.buttonJustPressed(playdate.kButtonUp) then
-        self.row = self.row - 1
-        if self.row < 1 then self.row = #layout end
-    elseif playdate.buttonJustPressed(playdate.kButtonDown) then
-        self.row = self.row + 1
-        if self.row > #layout then self.row = 1 end
-    end
-
-    local currentRow = layout[self.row]
-    if self.col > #currentRow then
-        self.col = #currentRow
-    end
-
-    if playdate.buttonJustPressed(playdate.kButtonLeft) then
-        self.col = self.col - 1
-        if self.col < 1 then self.col = #currentRow end
-    elseif playdate.buttonJustPressed(playdate.kButtonRight) then
-        self.col = self.col + 1
-        if self.col > #currentRow then self.col = 1 end
+-- The crank runs through every key in reading order.
+function VirtualKeyboard:moveAlong(step)
+    self.col += step
+    if self.col > #self.rows[self.row] then
+        self.row = self.row % #self.rows + 1
+        self.col = 1
+    elseif self.col < 1 then
+        self.row = (self.row - 2) % #self.rows + 1
+        self.col = #self.rows[self.row]
     end
 end
 
-function VirtualKeyboard:handleCrank()
-    local change, acceleratedChange = playdate.getCrankChange()
-    if math.abs(change) > 5 then
-        self.crank_accumulator = self.crank_accumulator + change
-        if self.crank_accumulator > 15 then
-            self.crank_char_idx = self.crank_char_idx + 1
-            if self.crank_char_idx > #self.crank_chars then self.crank_char_idx = 1 end
-            self.crank_accumulator = 0
-        elseif self.crank_accumulator < -15 then
-            self.crank_char_idx = self.crank_char_idx - 1
-            if self.crank_char_idx < 1 then self.crank_char_idx = #self.crank_chars end
-            self.crank_accumulator = 0
-        end
-    end
-end
+function VirtualKeyboard:update(onSend)
+    local row, col = self.row, self.col
+    if playdate.buttonJustPressed(playdate.kButtonUp) then self:moveRow(-1) end
+    if playdate.buttonJustPressed(playdate.kButtonDown) then self:moveRow(1) end
+    local count = #self.rows[self.row]
+    if playdate.buttonJustPressed(playdate.kButtonLeft) then self.col = (self.col - 2) % count + 1 end
+    if playdate.buttonJustPressed(playdate.kButtonRight) then self.col = self.col % count + 1 end
 
-function VirtualKeyboard:update(onKeyPress)
-    if not self.visible then return end
+    local ticks = playdate.getCrankTicks(18)
+    for _ = 1, math.abs(ticks) do self:moveAlong(ticks > 0 and 1 or -1) end
+    if row ~= self.row or col ~= self.col then self.dirty = true end
 
-    self:handleDPad()
-    self:handleCrank()
-
-    -- Button A triggers key selection
     if playdate.buttonJustPressed(playdate.kButtonA) then
-        local layout = self:getCurrentLayout()
-        local key = layout[self.row][self.col]
-        self:triggerKey(key, onKeyPress)
+        self:press(self.rows[self.row][self.col].label, onSend)
     end
 
-    -- Button B sends backspace or hides keyboard on long press
+    -- A tap of B is backspace; holding it closes the keyboard.
+    local now = playdate.getCurrentTimeMilliseconds()
     if playdate.buttonJustPressed(playdate.kButtonB) then
-        if onKeyPress then onKeyPress("\b") end
+        self.bDownAt = now
+    elseif self.bDownAt and playdate.buttonJustReleased(playdate.kButtonB) then
+        self.bDownAt = nil
+        onSend("\b")
+    elseif self.bDownAt and now - self.bDownAt > HOLD_MS then
+        self:hide()
     end
 end
 
-function VirtualKeyboard:triggerKey(key, onKeyPress)
-    if not onKeyPress then return end
-
-    if key == "SPACE" then
-        onKeyPress(" ")
-    elseif key == "BACK" then
-        onKeyPress("\b")
-    elseif key == "ENTER" then
-        onKeyPress("\r")
-    elseif key == "ESC" then
-        onKeyPress(string.char(27))
-    elseif key == "TAB" then
-        onKeyPress("\t")
-    elseif key == "UP" then
-        onKeyPress(string.char(27) .. "[A")
-    elseif key == "DOWN" then
-        onKeyPress(string.char(27) .. "[B")
-    elseif key == "LEFT" then
-        onKeyPress(string.char(27) .. "[D")
-    elseif key == "RIGHT" then
-        onKeyPress(string.char(27) .. "[C")
-    elseif key == "CTRL-C" then
-        onKeyPress(string.char(3))
-    elseif key == "SYM" then
-        self.mode = "SYMBOL"
-    elseif key == "ABC" then
-        self.mode = "QWERTY"
-    elseif key == "CLOSE" then
+function VirtualKeyboard:press(label, onSend)
+    self.dirty = true
+    if label == "CLOSE" then
         self:hide()
-    elseif key == "CRANK" then
-        local currentChar = string.sub(self.crank_chars, self.crank_char_idx, self.crank_char_idx)
-        onKeyPress(currentChar)
+    elseif label == "SYM" then
+        self:setLayout("sym")
+    elseif label == "ABC" then
+        self:setLayout("abc")
+    elseif label == "PAD" then
+        self:setLayout("pad")
+    elseif label == "SHIFT" then
+        self.shift = not self.shift
+    elseif label == "CTRL" then
+        self.ctrl = not self.ctrl
+    elseif label == "TAB" and self.viewdata then
+        self:setLayout("pad") -- shown as PAD: Viewdata has no use for Tab
+    elseif label == "REVEAL" then
+        term_reveal()
+    elseif ARROWS[label] then
+        if not self.viewdata then term_sendArrow(ARROWS[label]) end
+    elseif SEQUENCES[label] then
+        onSend(SEQUENCES[label])
     else
-        onKeyPress(key)
+        local ch = self.shift and label:upper() or label
+        if self.ctrl then
+            local code = label:upper():byte()
+            ch = (code >= 65 and code <= 95) and string.char(code - 64) or ch
+        end
+        self.shift, self.ctrl = false, false
+        onSend(ch)
     end
 end
 
 function VirtualKeyboard:draw()
-    if not self.visible then return end
+    if not self.visible or not self.dirty then return end
+    self.dirty = false
 
-    local layout = self:getCurrentLayout()
-    local boxX = 5
-    local boxY = self.visible_y
-    local boxW = 390
-    local boxH = 113
+    local top, rowH = VirtualKeyboard.TOP, self.rowH
+    gfx.setColor(gfx.kColorWhite)
+    gfx.fillRect(0, top, 400, 240 - top)
+    gfx.setFont(self.font)
+    for r, row in ipairs(self.rows) do
+        for c, key in ipairs(row) do
+            local label = key.label
+            if self.viewdata and label == "TAB" then label = "PAD" end
+            if self.shift and #label == 1 then label = label:upper() end
+            local selected = r == self.row and c == self.col
+            local latched = (label == "SHIFT" and self.shift) or (label == "CTRL" and self.ctrl)
 
-    -- Background frame
-    graphics.setColor(graphics.kColorWhite)
-    graphics.fillRect(boxX, boxY, boxW, boxH)
-    graphics.setColor(graphics.kColorBlack)
-    graphics.drawRect(boxX, boxY, boxW, boxH)
-    graphics.drawRect(boxX + 2, boxY + 2, boxW - 4, boxH - 4)
-
-    -- Draw Crank Selector Wheel Bar
-    local crankChar = string.sub(self.crank_chars, self.crank_char_idx, self.crank_char_idx)
-    graphics.drawText("Crank input: [ " .. crankChar .. " ]", boxX + 10, boxY + 6)
-
-    -- Draw Virtual Keys using a smaller font so labels fit within the keys
-    local previousFont = graphics.getFont()
-    if self.keyFont then
-        graphics.setFont(self.keyFont)
-    end
-
-    local startY = boxY + 24
-    local keyH = 16
-    for r, keyRow in ipairs(layout) do
-        local startX = boxX + 8
-        for c, key in ipairs(keyRow) do
-            local keyW = math.max(22, string.len(key) * 7 + 8)
-
-            if r == self.row and c == self.col then
-                -- Highlight focused key
-                graphics.fillRect(startX, startY, keyW, keyH)
-                graphics.setImageDrawMode(graphics.kDrawModeFillWhite)
-                graphics.drawTextAligned(key, startX + keyW / 2, startY + 2, kTextAlignment.center)
-                graphics.setImageDrawMode(graphics.kDrawModeCopy)
+            gfx.setColor(gfx.kColorBlack)
+            if selected then
+                gfx.fillRoundRect(key.x + 1, key.y, key.w - 2, rowH - 2, 3)
+                gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
             else
-                graphics.drawRect(startX, startY, keyW, keyH)
-                graphics.drawTextAligned(key, startX + keyW / 2, startY + 2, kTextAlignment.center)
+                gfx.drawRoundRect(key.x + 1, key.y, key.w - 2, rowH - 2, 3)
+                if latched then gfx.fillRect(key.x + 4, key.y + rowH - 6, key.w - 8, 2) end
             end
-
-            startX = startX + keyW + 3
+            local w = self.font:getTextWidth(label)
+            self.font:drawText(label, key.x + (key.w - w) // 2, key.y + (rowH - 2 - self.font:getHeight()) // 2 + 1)
+            gfx.setImageDrawMode(gfx.kDrawModeCopy)
         end
-        startY = startY + keyH + 1
     end
-
-    graphics.setFont(previousFont)
 end

@@ -1,223 +1,162 @@
+// Glue between Lua and the C engine: one connection feeding one of two emulators.
 #include "pd_api.h"
 #include "net_socket.h"
 #include "telnet.h"
 #include "vt100.h"
 #include "teletext.h"
-#include <stdio.h>
-#include <stdlib.h>
+#include "render.h"
 #include <string.h>
 
-static PlaydateAPI* pd_api = NULL;
-static NetSocket* g_socket = NULL;
-static TelnetContext g_telnet;
-static VT100Context g_vt100;
-static TeletextContext g_teletext;
+#define MAX_BYTES_PER_FRAME 8192
 
-// Emulation mode: 0 = VT100, 1 = Teletext
-static int g_emulation_mode = 0;
+static PlaydateAPI* pd;
+static TelnetContext telnet;
+static VT100Context vt;
+static TeletextContext teletext;
+static bool viewdata;
 
-static void on_telnet_data(const char* data, size_t len, void* user_data) {
-    (void)user_data;
-    if (g_emulation_mode == 1) {
-        teletext_write(&g_teletext, data, len);
+static void on_telnet_data(const char* data, size_t len, void* ud) {
+    (void)ud;
+    if (viewdata) teletext_write(&teletext, data, len);
+    else vt100_write(&vt, data, len);
+}
+
+static void on_telnet_send(const char* data, size_t len, void* ud) {
+    (void)ud;
+    net_send(data, len);
+}
+
+static void on_vt_reply(const char* data, size_t len, void* ud) {
+    (void)ud;
+    telnet_send_user_text(&telnet, data, len);
+}
+
+// term_setView("80" | "50" | "viewdata")
+static int l_set_view(lua_State* L) {
+    (void)L;
+    const char* view = pd->lua->getArgString(1);
+    if (!view) return 0;
+    viewdata = strcmp(view, "viewdata") == 0;
+    if (viewdata) {
+        telnet_set_size(&telnet, TELETEXT_COLS, TELETEXT_ROWS);
     } else {
-        vt100_write(&g_vt100, data, len);
-    }
-}
-
-static void on_telnet_send(const char* data, size_t len, void* user_data) {
-    (void)user_data;
-    if (g_socket && net_socket_is_connected(g_socket)) {
-        net_socket_send(g_socket, data, len);
-    }
-}
-
-static int lua_connect(lua_State* L) {
-    const char* host = pd_api->lua->getArgString(1);
-    int port = pd_api->lua->getArgInt(2);
-    if (!host || port <= 0) {
-        pd_api->lua->pushBool(0);
-        return 1;
-    }
-
-    if (!g_socket) {
-        g_socket = net_socket_create();
-    }
-
-    vt100_clear(&g_vt100);
-    bool ok = net_socket_connect(g_socket, host, port);
-    pd_api->lua->pushBool(ok ? 1 : 0);
-    return 1;
-}
-
-static int lua_disconnect(lua_State* L) {
-    (void)L;
-    if (g_socket) {
-        net_socket_close(g_socket);
-    }
-    pd_api->lua->pushBool(1);
-    return 1;
-}
-
-static int lua_send(lua_State* L) {
-    const char* text = pd_api->lua->getArgString(1);
-    if (text) {
-        size_t len = strlen(text);
-        telnet_send_user_text(&g_telnet, text, len);
+        bool large = strcmp(view, "50") == 0;
+        vt100_resize(&vt, large ? 50 : 80, large ? 18 : 24);
+        telnet_set_size(&telnet, (uint16_t)vt.cols, (uint16_t)vt.rows);
     }
     return 0;
 }
 
-static int lua_poll(lua_State* L) {
+// term_connect(host, port)
+static int l_connect(lua_State* L) {
     (void)L;
-    if (g_socket && (net_socket_is_connected(g_socket) || g_socket->connecting)) {
-        char buf[512];
-        int n = net_socket_recv(g_socket, buf, sizeof(buf));
-        if (n > 0) {
-            telnet_process_bytes(&g_telnet, (const uint8_t*)buf, (size_t)n);
-        }
-    }
+    const char* host = pd->lua->getArgString(1);
+    int port = pd->lua->getArgInt(2);
+    vt100_reset(&vt);
+    teletext_init(&teletext);
+    telnet_reset(&telnet);
+    if (host) net_connect(host, port);
     return 0;
 }
 
-static int lua_is_connected(lua_State* L) {
+static int l_hang_up(lua_State* L) {
     (void)L;
-    bool conn = g_socket ? net_socket_is_connected(g_socket) : false;
-    pd_api->lua->pushBool(conn ? 1 : 0);
-    return 1;
-}
-
-static int lua_get_cursor(lua_State* L) {
-    (void)L;
-    pd_api->lua->pushInt(g_vt100.cursor_x + 1); // 1-based index for Lua
-    pd_api->lua->pushInt(g_vt100.cursor_y + 1);
-    pd_api->lua->pushBool(g_vt100.cursor_visible ? 1 : 0);
-    return 3;
-}
-
-static int lua_set_dimensions(lua_State* L) {
-    int cols = pd_api->lua->getArgInt(1);
-    int rows = pd_api->lua->getArgInt(2);
-    if (cols > 0 && rows > 0) {
-        vt100_resize(&g_vt100, cols, rows);
-        telnet_send_naws(&g_telnet, cols, rows);
-    }
+    net_close();
     return 0;
 }
 
-static int lua_get_cell(lua_State* L) {
-    int row = pd_api->lua->getArgInt(1) - 1; // Convert to 0-based
-    int col = pd_api->lua->getArgInt(2) - 1;
-
-    const VTCell* cell = vt100_get_cell(&g_vt100, row, col);
-    if (!cell) {
-        pd_api->lua->pushNil();
-        return 1;
-    }
-
-    char str_buf[2] = { cell->ch, '\0' };
-    pd_api->lua->pushString(str_buf);
-    pd_api->lua->pushBool(cell->bold);
-    pd_api->lua->pushBool(cell->inverse);
-    pd_api->lua->pushBool(cell->underline);
-    return 4;
-}
-
-static int lua_set_scroll_offset(lua_State* L) {
-    int offset = pd_api->lua->getArgInt(1);
-    if (offset < 0) offset = 0;
-    vt100_set_scroll_offset(&g_vt100, (uint16_t)offset);
-    return 0;
-}
-
-static int lua_get_history_count(lua_State* L) {
+// term_state() -> state name, error text
+static int l_state(lua_State* L) {
     (void)L;
-    pd_api->lua->pushInt(vt100_get_history_count(&g_vt100));
-    return 1;
-}
-
-
-static int lua_get_dimensions(lua_State* L) {
-    (void)L;
-    pd_api->lua->pushInt(g_vt100.cols);
-    pd_api->lua->pushInt(g_vt100.rows);
+    static const char* names[] = { "idle", "asking", "connecting", "connected", "closed", "failed" };
+    pd->lua->pushString(names[net_state()]);
+    pd->lua->pushString(net_error());
     return 2;
 }
 
-static int lua_set_mode(lua_State* L) {
-    const char* mode = pd_api->lua->getArgString(1);
-    if (mode && strcmp(mode, "teletext") == 0) {
-        g_emulation_mode = 1;
-        vt100_resize(&g_vt100, TELETEXT_COLS, TELETEXT_ROWS);
-        telnet_send_naws(&g_telnet, TELETEXT_COLS, TELETEXT_ROWS);
-    } else {
-        g_emulation_mode = 0;
-        vt100_resize(&g_vt100, 50, 20);
-        telnet_send_naws(&g_telnet, 50, 20);
+static int l_poll(lua_State* L) {
+    (void)L;
+    char buf[1024];
+    int total = 0, n;
+    while (total < MAX_BYTES_PER_FRAME && (n = net_recv(buf, sizeof(buf))) > 0) {
+        telnet_process_bytes(&telnet, (const uint8_t*)buf, (size_t)n);
+        total += n;
     }
+    net_update();
     return 0;
 }
 
-static int lua_get_mode(lua_State* L) {
+static int l_send(lua_State* L) {
     (void)L;
-    if (g_emulation_mode == 1) {
-        pd_api->lua->pushString("teletext");
-    } else {
-        pd_api->lua->pushString("vt100");
-    }
-    return 1;
+    const char* text = pd->lua->getArgString(1);
+    if (!text) return 0;
+    vt.scroll_offset = 0;
+    telnet_send_user_text(&telnet, text, strlen(text));
+    return 0;
 }
 
-static int lua_teletext_get_cell(lua_State* L) {
-    int row = pd_api->lua->getArgInt(1) - 1;
-    int col = pd_api->lua->getArgInt(2) - 1;
+// term_sendArrow("A".."D"): up, down, right, left
+static int l_send_arrow(lua_State* L) {
+    (void)L;
+    const char* dir = pd->lua->getArgString(1);
+    if (!dir || !dir[0]) return 0;
+    char seq[3] = { 0x1B, vt.app_cursor ? 'O' : '[', dir[0] };
+    vt.scroll_offset = 0;
+    telnet_send_user_text(&telnet, seq, sizeof(seq));
+    return 0;
+}
 
-    const TeletextCell* cell = teletext_get_cell(&g_teletext, row, col);
-    if (!cell) {
-        pd_api->lua->pushNil();
-        return 1;
-    }
+static int l_scroll(lua_State* L) {
+    (void)L;
+    if (!viewdata) vt100_scroll_view(&vt, pd->lua->getArgInt(1));
+    return 0;
+}
 
-    char str_buf[2] = { cell->ch, '\0' };
-    pd_api->lua->pushString(str_buf);
-    pd_api->lua->pushBool(cell->is_mosaic);
-    pd_api->lua->pushInt(cell->mosaic_mask);
-    pd_api->lua->pushInt(cell->fg_color);
-    pd_api->lua->pushInt(cell->bg_color);
-    pd_api->lua->pushBool(cell->separated);
-    pd_api->lua->pushBool(cell->flash);
-    pd_api->lua->pushBool(cell->double_height);
-    return 8;
+static int l_reveal(lua_State* L) {
+    (void)L;
+    teletext.reveal = !teletext.reveal;
+    return 0;
+}
+
+static void mark_dirty(int first, int last) { pd->graphics->markUpdatedRows(first, last); }
+
+// term_draw(height, blinkOn)
+static int l_draw(lua_State* L) {
+    (void)L;
+    RenderOptions opt = { pd->lua->getArgInt(1), pd->lua->getArgBool(2) != 0 };
+    if (opt.height < 0 || opt.height > SCREEN_H) opt.height = SCREEN_H;
+    uint8_t* frame = pd->graphics->getFrame();
+    if (!frame) return 0;
+    if (viewdata) render_teletext(&teletext, frame, opt, mark_dirty);
+    else render_vt100(&vt, frame, opt, mark_dirty);
+    return 0;
 }
 
 #ifdef _WINDLL
 __declspec(dllexport)
 #endif
-int eventHandler(PlaydateAPI* pd, PDSystemEvent event, uint32_t arg) {
+int eventHandler(PlaydateAPI* api, PDSystemEvent event, uint32_t arg) {
     (void)arg;
-    if (event == kEventInit || event == kEventInitLua) {
-        pd_api = pd;
-        net_socket_init(pd);
-
-        vt100_init(&g_vt100, 50, 20); // Default 50 cols x 20 rows
-        teletext_init(&g_teletext);
-        telnet_init(&g_telnet, 50, 20, on_telnet_data, on_telnet_send, NULL);
-
-        const char* err = NULL;
-        pd->lua->addFunction(lua_connect, "telnet_connect", &err);
-        pd->lua->addFunction(lua_disconnect, "telnet_disconnect", &err);
-        pd->lua->addFunction(lua_send, "telnet_send", &err);
-        pd->lua->addFunction(lua_poll, "telnet_poll", &err);
-        pd->lua->addFunction(lua_is_connected, "telnet_isConnected", &err);
-        pd->lua->addFunction(lua_get_cursor, "telnet_getCursor", &err);
-        pd->lua->addFunction(lua_set_dimensions, "telnet_setDimensions", &err);
-        pd->lua->addFunction(lua_get_cell, "telnet_getCell", &err);
-        pd->lua->addFunction(lua_set_scroll_offset, "telnet_setScrollOffset", &err);
-        pd->lua->addFunction(lua_get_history_count, "telnet_getHistoryCount", &err);
-        pd->lua->addFunction(lua_get_dimensions, "telnet_getDimensions", &err);
-        pd->lua->addFunction(lua_set_mode, "telnet_setMode", &err);
-        pd->lua->addFunction(lua_get_mode, "telnet_getMode", &err);
-        pd->lua->addFunction(lua_teletext_get_cell, "teletext_getCell", &err);
+    if (event == kEventInitLua) {
+        static const struct { const char* name; lua_CFunction fn; } functions[] = {
+            { "term_setView", l_set_view }, { "term_connect", l_connect },
+            { "term_hangUp", l_hang_up },   { "term_state", l_state },
+            { "term_poll", l_poll },        { "term_send", l_send },
+            { "term_sendArrow", l_send_arrow }, { "term_scroll", l_scroll },
+            { "term_reveal", l_reveal },    { "term_draw", l_draw },
+        };
+        pd = api;
+        net_init(pd);
+        vt100_init(&vt, 80, 24, on_vt_reply, NULL);
+        teletext_init(&teletext);
+        telnet_init(&telnet, 80, 24, on_telnet_data, on_telnet_send, NULL);
+        for (size_t i = 0; i < sizeof(functions) / sizeof(functions[0]); i++) {
+            const char* err = NULL;
+            if (!pd->lua->addFunction(functions[i].fn, functions[i].name, &err))
+                pd->system->error("Could not register %s: %s", functions[i].name, err);
+        }
+    } else if (event == kEventTerminate && pd) {
+        net_close();
     }
     return 0;
 }

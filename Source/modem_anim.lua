@@ -4,7 +4,7 @@
 -- The style is intentionally playful: a small instruction-box panel with a
 -- cartoon modem and a faux manual callout, like a toy assembly guide.
 
-local graphics = playdate.graphics
+local gfx <const> = playdate.graphics
 
 ModemMascot = {}
 ModemMascot.__index = ModemMascot
@@ -15,6 +15,7 @@ function ModemMascot.new()
     self.timer = 0
     self.dots = ""
     self.dotTimer = 0
+    self.font = gfx.font.new("/System/Fonts/Roobert-11-Medium") or gfx.getSystemFont()
     return self
 end
 
@@ -35,46 +36,54 @@ end
 
 -- Draws a tiny 4-point sparkle/star at (cx, cy) with the given arm length.
 function ModemMascot:drawStar(cx, cy, r)
-    graphics.drawLine(cx - r, cy, cx + r, cy)
-    graphics.drawLine(cx, cy - r, cx, cy + r)
-    graphics.drawLine(cx - r / 2, cy - r / 2, cx + r / 2, cy + r / 2)
-    graphics.drawLine(cx - r / 2, cy + r / 2, cx + r / 2, cy - r / 2)
+    gfx.drawLine(cx - r, cy, cx + r, cy)
+    gfx.drawLine(cx, cy - r, cx, cy + r)
+    gfx.drawLine(cx - r / 2, cy - r / 2, cx + r / 2, cy + r / 2)
+    gfx.drawLine(cx - r / 2, cy + r / 2, cx + r / 2, cy - r / 2)
 end
 
 -- Shortens text with an ellipsis so it never spills out of a fixed-width box.
 function ModemMascot:truncateToWidth(text, maxWidth)
-    if graphics.getTextSize(text) <= maxWidth then
+    if gfx.getTextSize(text) <= maxWidth then
         return text
     end
 
     local truncated = text
-    while #truncated > 1 and graphics.getTextSize(truncated .. "...") > maxWidth do
+    while #truncated > 1 and gfx.getTextSize(truncated .. "...") > maxWidth do
         truncated = truncated:sub(1, #truncated - 1)
     end
     return truncated .. "..."
 end
 
-function ModemMascot:draw(x, y, targetHost, targetPort)
-    self:update()
+local STATUS = { asking = "Asking", connecting = "Dialling", connected = "Connected!", closed = "Call ended" }
 
+function ModemMascot:draw(targetHost, targetPort, state, errorText)
+    local failed = state == "failed"
+    if not failed then self:update() end
+
+    gfx.setColor(gfx.kColorBlack)
+    gfx.fillRect(0, 0, 400, 240)
+    gfx.setFont(self.font)
+
+    local x, y = 20, 30
     local width = 360
     local height = 180
 
     -- Frame background (Tamiya style instruction box)
-    graphics.setColor(graphics.kColorWhite)
-    graphics.fillRect(x, y, width, height)
-    graphics.setColor(graphics.kColorBlack)
-    graphics.drawRect(x, y, width, height)
-    graphics.drawRect(x + 3, y + 3, width - 6, height - 6)
+    gfx.setColor(gfx.kColorWhite)
+    gfx.fillRect(x, y, width, height)
+    gfx.setColor(gfx.kColorBlack)
+    gfx.drawRect(x, y, width, height)
+    gfx.drawRect(x + 3, y + 3, width - 6, height - 6)
 
     -- Header banner
-    graphics.fillRect(x + 3, y + 3, width - 6, 22)
-    graphics.setImageDrawMode(graphics.kDrawModeFillWhite)
-    graphics.drawTextAligned("* モデムくん DIALING PROCEDURE *", x + width / 2, y + 6, kTextAlignment.center)
-    graphics.setImageDrawMode(graphics.kDrawModeCopy)
+    gfx.fillRect(x + 3, y + 3, width - 6, 22)
+    gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
+    gfx.drawTextAligned("DIALLING PROCEDURE", x + width / 2, y + 6, kTextAlignment.center)
+    gfx.setImageDrawMode(gfx.kDrawModeCopy)
 
     -- Draw Tamiya Mascot Character ("Modem-kun"), kawaii chibi style
-    local mx = x + 20
+    local mx = x + 8
     local my = y + 40
     local bounce = (self.animFrame == 2 or self.animFrame == 4) and 2 or 0
 
@@ -86,30 +95,30 @@ function ModemMascot:draw(x, y, targetHost, targetPort)
     local bodyCX = bodyX + bodyW / 2
 
     -- Rounded body (soft, plush look instead of a sharp box)
-    graphics.setColor(graphics.kColorWhite)
-    graphics.fillRoundRect(bodyX, bodyY, bodyW, bodyH, 18)
-    graphics.setColor(graphics.kColorBlack)
-    graphics.drawRoundRect(bodyX, bodyY, bodyW, bodyH, 18)
+    gfx.setColor(gfx.kColorWhite)
+    gfx.fillRoundRect(bodyX, bodyY, bodyW, bodyH, 18)
+    gfx.setColor(gfx.kColorBlack)
+    gfx.drawRoundRect(bodyX, bodyY, bodyW, bodyH, 18)
 
     -- Stubby little arms
-    graphics.fillCircleAtPoint(bodyX - 4, bodyY + 36, 7)
-    graphics.fillCircleAtPoint(bodyX + bodyW + 4, bodyY + 36, 7)
-    graphics.drawCircleAtPoint(bodyX - 4, bodyY + 36, 7)
-    graphics.drawCircleAtPoint(bodyX + bodyW + 4, bodyY + 36, 7)
+    gfx.fillCircleAtPoint(bodyX - 4, bodyY + 36, 7)
+    gfx.fillCircleAtPoint(bodyX + bodyW + 4, bodyY + 36, 7)
+    gfx.drawCircleAtPoint(bodyX - 4, bodyY + 36, 7)
+    gfx.drawCircleAtPoint(bodyX + bodyW + 4, bodyY + 36, 7)
 
     -- Little stub feet
-    graphics.fillCircleAtPoint(bodyX + 24, bodyY + bodyH + 4, 7)
-    graphics.fillCircleAtPoint(bodyX + bodyW - 24, bodyY + bodyH + 4, 7)
-    graphics.drawCircleAtPoint(bodyX + 24, bodyY + bodyH + 4, 7)
-    graphics.drawCircleAtPoint(bodyX + bodyW - 24, bodyY + bodyH + 4, 7)
+    gfx.fillCircleAtPoint(bodyX + 24, bodyY + bodyH + 4, 7)
+    gfx.fillCircleAtPoint(bodyX + bodyW - 24, bodyY + bodyH + 4, 7)
+    gfx.drawCircleAtPoint(bodyX + 24, bodyY + bodyH + 4, 7)
+    gfx.drawCircleAtPoint(bodyX + bodyW - 24, bodyY + bodyH + 4, 7)
 
     -- Antenna topped with a twinkling star
-    graphics.drawLine(bodyCX, bodyY, bodyCX, bodyY - 18)
+    gfx.drawLine(bodyCX, bodyY, bodyCX, bodyY - 18)
     if self.animFrame == 1 or self.animFrame == 3 then
-        graphics.drawCircleAtPoint(bodyCX, bodyY - 20, 7)
-        graphics.drawCircleAtPoint(bodyCX, bodyY - 20, 12)
+        gfx.drawCircleAtPoint(bodyCX, bodyY - 20, 7)
+        gfx.drawCircleAtPoint(bodyCX, bodyY - 20, 12)
     elseif self.animFrame == 2 then
-        graphics.drawCircleAtPoint(bodyCX, bodyY - 20, 16)
+        gfx.drawCircleAtPoint(bodyCX, bodyY - 20, 16)
     end
     self:drawStar(bodyCX, bodyY - 22, 4)
 
@@ -117,41 +126,41 @@ function ModemMascot:draw(x, y, targetHost, targetPort)
     local eyeY = bodyY + 22
     if self.animFrame == 3 then
         -- Blink
-        graphics.drawLine(bodyCX - 20, eyeY, bodyCX - 12, eyeY)
-        graphics.drawLine(bodyCX + 12, eyeY, bodyCX + 20, eyeY)
+        gfx.drawLine(bodyCX - 20, eyeY, bodyCX - 12, eyeY)
+        gfx.drawLine(bodyCX + 12, eyeY, bodyCX + 20, eyeY)
     else
-        graphics.fillCircleAtPoint(bodyCX - 16, eyeY, 5)
-        graphics.fillCircleAtPoint(bodyCX + 16, eyeY, 5)
-        graphics.setColor(graphics.kColorWhite)
-        graphics.fillCircleAtPoint(bodyCX - 15, eyeY - 2, 1)
-        graphics.fillCircleAtPoint(bodyCX + 17, eyeY - 2, 1)
-        graphics.setColor(graphics.kColorBlack)
+        gfx.fillCircleAtPoint(bodyCX - 16, eyeY, 5)
+        gfx.fillCircleAtPoint(bodyCX + 16, eyeY, 5)
+        gfx.setColor(gfx.kColorWhite)
+        gfx.fillCircleAtPoint(bodyCX - 15, eyeY - 2, 1)
+        gfx.fillCircleAtPoint(bodyCX + 17, eyeY - 2, 1)
+        gfx.setColor(gfx.kColorBlack)
     end
 
     -- Rosy blush cheeks
-    graphics.drawCircleAtPoint(bodyCX - 25, eyeY + 10, 3)
-    graphics.drawCircleAtPoint(bodyCX + 25, eyeY + 10, 3)
+    gfx.drawCircleAtPoint(bodyCX - 25, eyeY + 10, 3)
+    gfx.drawCircleAtPoint(bodyCX + 25, eyeY + 10, 3)
 
     -- Tiny smiling mouth
-    graphics.drawArc(bodyCX, eyeY + 10, 5, 20, 160)
+    gfx.drawArc(bodyCX, eyeY + 8, 5, 110, 250)
 
     -- LED Indicator Lights (TX/RX Blinking) on the tummy
     local txOn = (self.animFrame == 1 or self.animFrame == 2)
     local rxOn = (self.animFrame == 2 or self.animFrame == 4)
 
-    local ledY = bodyY + bodyH - 22
-    graphics.drawText("TX", bodyX + 12, ledY)
+    local ledY = bodyY + bodyH - 26
+    gfx.drawText("TX", bodyX + 12, ledY)
     if txOn then
-        graphics.fillCircleAtPoint(bodyX + 34, ledY + 6, 3)
+        gfx.fillCircleAtPoint(bodyX + 38, ledY + 9, 3)
     else
-        graphics.drawCircleAtPoint(bodyX + 34, ledY + 6, 3)
+        gfx.drawCircleAtPoint(bodyX + 38, ledY + 9, 3)
     end
 
-    graphics.drawText("RX", bodyX + 54, ledY)
+    gfx.drawText("RX", bodyX + 56, ledY)
     if rxOn then
-        graphics.fillCircleAtPoint(bodyX + 76, ledY + 6, 3)
+        gfx.fillCircleAtPoint(bodyX + 84, ledY + 9, 3)
     else
-        graphics.drawCircleAtPoint(bodyX + 76, ledY + 6, 3)
+        gfx.drawCircleAtPoint(bodyX + 84, ledY + 9, 3)
     end
 
     -- Speech Bubble / Manual Callout Box
@@ -160,26 +169,26 @@ function ModemMascot:draw(x, y, targetHost, targetPort)
     local bw = 210
     local bh = 95
 
-    graphics.setColor(graphics.kColorWhite)
-    graphics.fillRect(bx, by, bw, bh)
-    graphics.setColor(graphics.kColorBlack)
-    graphics.drawRect(bx, by, bw, bh)
+    gfx.setColor(gfx.kColorWhite)
+    gfx.fillRect(bx, by, bw, bh)
+    gfx.setColor(gfx.kColorBlack)
+    gfx.drawRect(bx, by, bw, bh)
 
     -- Tail pointing to Modem-kun
-    graphics.fillTriangle(bx, by + 30, bx, by + 45, bx - 10, by + 38)
+    gfx.fillTriangle(bx, by + 30, bx, by + 45, bx - 10, by + 38)
 
     -- Japanese Tamiya Model Manual Style Assembly Callouts
-    graphics.drawText("[STEP 1: CONNECTING]", bx + 8, by + 6)
-    graphics.drawLine(bx + 8, by + 22, bx + bw - 8, by + 22)
+    gfx.drawText(failed and "STEP 1: TRY AGAIN" or "STEP 1: CONNECTING", bx + 8, by + 3)
+    gfx.drawLine(bx + 8, by + 22, bx + bw - 8, by + 22)
 
-    -- Host is shown on its own line (and truncated) so long names can't spill out
-    local hostText = self:truncateToWidth(tostring(targetHost), bw - 24)
-    graphics.drawText("Target:", bx + 8, by + 28)
-    graphics.drawText(hostText, bx + 16, by + 42)
-    graphics.drawText("Port  : " .. tostring(targetPort), bx + 8, by + 58)
-    graphics.drawText("Status: Dialing" .. self.dots, bx + 8, by + 76)
+    -- Long names are shortened so that they stay inside the box
+    local status = failed and errorText or (STATUS[state] or "Dialling")
+    if state == "asking" or state == "connecting" then status = status .. self.dots end
+    gfx.drawText(self:truncateToWidth(targetHost, bw - 16), bx + 8, by + 30)
+    gfx.drawText("Port " .. targetPort, bx + 8, by + 50)
+    gfx.drawText(self:truncateToWidth(status, bw - 16), bx + 8, by + 70)
 
     -- Bottom Manual Diagram Line & Footer
-    graphics.drawLine(x + 10, y + height - 28, x + width - 10, y + height - 28)
-    graphics.drawTextAligned("ツウシン チウー... (B: Cancel Connection)", x + width / 2, y + height - 22, kTextAlignment.center)
+    gfx.drawLine(x + 10, y + height - 28, x + width - 10, y + height - 28)
+    gfx.drawTextAligned(failed and "A: redial    B: directory" or "B: cancel", x + width / 2, y + height - 22, kTextAlignment.center)
 end

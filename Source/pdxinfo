@@ -1,7 +1,6 @@
 name=Playdate Terminal
 author=Playdate Terminal Team
-description=ANSI/VT100 & Teletext Terminal Client for Playdate console
+description=ANSI/VT100 and Viewdata terminal for Playdate
 bundleID=com.example.playdateterminal
-version=1.0.0
-buildNumber=1
-imagePath=
+version=1.1.0
+buildNumber=2

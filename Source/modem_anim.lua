@@ -108,6 +108,40 @@ function ModemMascot:drawMouth(mood, y)
     gfx.setLineWidth(1)
 end
 
+-- An old-fashioned telephone receiver, balanced on his head.
+function ModemMascot:drawHandset(left, right, top)
+    ink()
+    gfx.setLineWidth(15)
+    gfx.drawArc(CX, top + 126, 146, 338, 382) -- the gently curved handle
+    gfx.setLineWidth(1)
+    for _, x in ipairs({ left + 8, right - 8 }) do
+        ink()
+        gfx.fillCircleAtPoint(x, top - 10, 11) -- shoulder
+        gfx.fillPolygon(x - 11, top - 10, x + 11, top - 10, x + 16, top + 5, x - 16, top + 5)
+        paper()
+        gfx.fillRect(x - 18, top + 5, 36, 10)
+        ink()
+        gfx.fillRoundRect(x - 18, top + 6, 36, 9, 4) -- the screw-on cap
+    end
+    paper()
+    gfx.setLineWidth(2)
+    gfx.drawArc(CX, top + 126, 149, 344, 356) -- shine
+    gfx.setLineWidth(1)
+end
+
+-- Curly cord, hanging from the receiver down to the floor behind him.
+function ModemMascot:drawCord(left, top)
+    ink()
+    gfx.setLineWidth(2)
+    local x1, y1, x2, y2 = left - 8, top + 14, 16, 186
+    for i = 0, 11 do
+        local t = i / 11
+        local x = x1 + (x2 - x1) * t - math.sin(t * math.pi) * 10
+        gfx.drawEllipseInRect(x - 6, y1 + (y2 - y1) * t - 5, 12, 10)
+    end
+    gfx.setLineWidth(1)
+end
+
 function ModemMascot:drawCharacter(mood)
     local f = self.frame
     local bounce = 0
@@ -122,6 +156,8 @@ function ModemMascot:drawCharacter(mood)
     -- Shadow, which shrinks as he jumps
     tone(0.5)
     gfx.fillEllipseInRect(CX - 48 - bounce, 184, 96 + bounce * 2, 10)
+
+    self:drawCord(left, top)
 
     -- Feet
     for side = -1, 1, 2 do
@@ -151,18 +187,7 @@ function ModemMascot:drawCharacter(mood)
     gfx.setLineWidth(3)
     gfx.drawRoundRect(left, top, W, H, 28)
 
-    -- Telephone handset, worn like headphones
-    gfx.setLineWidth(9)
-    gfx.drawArc(CX, top + 26, 55, 292, 428)
-    gfx.setLineWidth(1)
-    gfx.fillRoundRect(left - 9, top + 4, 21, 32, 9)
-    gfx.fillRoundRect(right - 12, top + 4, 21, 32, 9)
-    paper()
-    gfx.fillRoundRect(left - 5, top + 9, 4, 13, 2)
-    gfx.fillRoundRect(right - 7, top + 9, 4, 13, 2)
-    gfx.setLineWidth(2)
-    gfx.drawArc(CX, top + 26, 56, 325, 350) -- shine on the handle
-    gfx.setLineWidth(1)
+    self:drawHandset(left, right, top)
 
     self:drawEyes(mood, top + 32)
     self:drawMouth(mood, top + 41)
@@ -185,17 +210,17 @@ function ModemMascot:drawCharacter(mood)
     ink()
     if mood == "happy" then
         local pulse = (f // 6) % 2
-        heart(28, 62 - pulse * 2, 8 + pulse)
+        heart(18, 62 - pulse * 2, 8 + pulse)
         heart(182, 74 + pulse * 2, 6 + pulse)
-        sparkle(17, 150, 6 + pulse * 3)
-        sparkle(184, 48, 9 - pulse * 3)
+        sparkle(186, 152, 6 + pulse * 3)
+        sparkle(186, 46, 9 - pulse * 3)
     elseif mood == "sad" then
         local drip = (f // 3) % 12
-        gfx.fillCircleAtPoint(174, 78 + drip, 5)
-        gfx.fillTriangle(169, 77 + drip, 179, 77 + drip, 174, 66 + drip)
+        gfx.fillCircleAtPoint(182, 78 + drip, 5)
+        gfx.fillTriangle(177, 77 + drip, 187, 77 + drip, 182, 66 + drip)
     else
         local drift = (f // 2) % 24
-        note(24, 74 - drift)
+        note(12, 74 - drift)
         note(176, 66 - (drift + 12) % 24)
     end
 end

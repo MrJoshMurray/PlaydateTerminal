@@ -41,23 +41,22 @@ static int first_row(int cursor_y, int rows, int cell_h, int height) {
     return cursor_y - fit + 1;
 }
 
-// Dither standing in for colour in solid blocks. `level` is 0 (dark) to 3 (solid).
-static uint16_t shade(int level, int x, int y) {
-    static const uint8_t patterns[3][4] = {
-        { 0x88, 0x22, 0x88, 0x22 }, // 25%
-        { 0xAA, 0x55, 0xAA, 0x55 }, // 50%
-        { 0xEE, 0xBB, 0xEE, 0xBB }  // 75%
+// Dither standing in for colour: `tone` runs from 0 (black) to 16 (white). The
+// pattern is fixed to the screen, so equal tones join up between cells.
+static uint16_t shade(int tone, int x, int y) {
+    static const uint8_t bayer[4][4] = {
+        { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 }
     };
-    if (level >= 3) return 0xFFFF;
-    uint8_t p = patterns[level][y & 3];
-    p = (uint8_t)((p << (x & 7)) | (p >> ((8 - (x & 7)) & 7)));
-    return (uint16_t)((p << 8) | p);
+    uint16_t bits = 0;
+    if (tone >= 16) return 0xFFFF;
+    for (int i = 0; i < 4; i++)
+        if (bayer[y & 3][(x + i) & 3] < tone) bits |= (uint16_t)(0x8888 >> i);
+    return bits;
 }
 
 void render_vt100(const VT100Context* vt, uint8_t* frame, RenderOptions opt, RenderDirtyCallback dirty) {
-    // Dark to light, with matching dither levels for block characters.
-    static const uint8_t luma[16] = { 0, 3, 6, 9, 1, 4, 7, 11, 5, 8, 12, 14, 6, 9, 13, 15 };
-    static const uint8_t level[16] = { 0, 1, 2, 3, 1, 1, 2, 3, 1, 2, 3, 3, 2, 2, 3, 3 };
+    // How light each ANSI colour is, for block characters.
+    static const uint8_t tone[16] = { 0, 7, 11, 12, 5, 8, 12, 16, 6, 10, 14, 16, 8, 11, 15, 16 };
     bool small = vt->cols > 50;
     int w = small ? 5 : 8, h = small ? 10 : 13;
     uint16_t mask = (uint16_t)(0xFFFF << (16 - w));
@@ -77,10 +76,17 @@ void render_vt100(const VT100Context* vt, uint8_t* frame, RenderOptions opt, Ren
                 fg = bg;
                 bg = t;
             }
-            bool block = (cell.ch >= 0xB0 && cell.ch <= 0xB2) || (cell.ch >= 0xDB && cell.ch <= 0xDF);
+            // Shaded characters are a mix of both colours: 25%, 50% and 75%.
+            bool shaded = cell.ch >= 0xB0 && cell.ch <= 0xB2;
+            bool block = shaded || (cell.ch >= 0xDB && cell.ch <= 0xDF);
+            int ink = tone[fg], back = tone[bg];
+            if (shaded) {
+                int quarters = cell.ch - 0xB0 + 1;
+                ink = back = (ink * quarters + back * (4 - quarters) + 2) / 4;
+            }
             // Text on any coloured background becomes black on white, so that
-            // highlight bars stand out. Blocks keep whichever part is lighter.
-            bool paper = block ? luma[bg] > luma[fg] : bg != 0;
+            // highlight bars stand out.
+            bool paper = !block && bg != 0;
             bool cursor = vt->cursor_visible && opt.blink_on && !vt->scroll_offset
                           && r == vt->cursor_y && c == vt->cursor_x;
             if (cursor) paper = !paper;
@@ -90,7 +96,7 @@ void render_vt100(const VT100Context* vt, uint8_t* frame, RenderOptions opt, Ren
                                   : (bold ? font_large_bold[cell.ch] : font_large[cell.ch]);
             for (int i = 0; i < h; i++) {
                 uint16_t bits = (cell.attr & VT_ATTR_CONCEAL) ? 0 : glyph[i];
-                if (block && !paper && !cursor) bits &= shade(level[fg], x, y + i);
+                if (block) bits = (uint16_t)((bits & shade(ink, x, y + i)) | (~bits & shade(back, x, y + i)));
                 if ((cell.attr & VT_ATTR_UNDERLINE) && i == h - 1) bits = mask;
                 if (paper) bits = (uint16_t)~bits;
                 put_bits(rowbuf[i], x, bits & mask);
@@ -114,7 +120,7 @@ static uint16_t mosaic_row(uint8_t blocks, bool separated, int line) {
 
 void render_teletext(const TeletextContext* tt, uint8_t* frame, RenderOptions opt, RenderDirtyCallback dirty) {
     // Black, red, green, yellow, blue, magenta, cyan, white
-    static const uint8_t level[8] = { 0, 2, 3, 3, 1, 2, 3, 3 };
+    static const uint8_t tone[8] = { 0, 12, 16, 16, 8, 12, 16, 16 };
     const int w = 10, h = 10;
     const uint16_t mask = 0xFFC0;
     int top = first_row(tt->cursor_y, TELETEXT_ROWS, h, opt.height);
@@ -138,7 +144,7 @@ void render_teletext(const TeletextContext* tt, uint8_t* frame, RenderOptions op
                 if (!hidden && cell.fg != cell.bg) {
                     if (cell.mosaic) {
                         bits = mosaic_row(cell.ch, cell.separated, line);
-                        if (!paper) bits &= shade(level[cell.fg], x, y + i);
+                        if (!paper) bits &= shade(tone[cell.fg], x, y + i);
                     } else {
                         bits = font_viewdata[(cell.ch & 0x7F) - 0x20][line];
                     }

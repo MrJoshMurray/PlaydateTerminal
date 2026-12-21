@@ -1,0 +1,19 @@
+[
+  {
+    "name": "Amstrad CPC",
+    "host": "amstrad.simulant.uk",
+    "port": 464
+  },
+  {
+    "name": "Telstar Viewdata",
+    "host": "glasstty.com",
+    "port": 6502,
+    "mode": "teletext"
+  },
+  {
+    "name": "Telstar Viewdata (Alt)",
+    "host": "glasstty.com",
+    "port": 6503,
+    "mode": "teletext"
+  }
+]

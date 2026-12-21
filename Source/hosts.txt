@@ -1,0 +1,5 @@
+# Playdate Terminal Directory
+# Format: Friendly Name, Host/IP, Port
+Amstrad CPC, amstrad.simulant.uk, 464
+Telstar Viewdata, glasstty.com, 6502, teletext
+Telstar Viewdata (Alt), glasstty.com, 6503, teletext

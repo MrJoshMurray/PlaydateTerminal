@@ -26,6 +26,9 @@ This project is designed to behave like a small, portable terminal emulator: it 
 On Playdate's keyboard, letters are sent as you type them, OK sends Enter and Cancel just
 closes it. Viewdata services open a number pad first; its ABC key opens the keyboard.
 
+Some services (DX clusters, for example) don't echo what you type. For those the line is shown
+and edited on the Playdate, and sent when you press OK.
+
 Calls start with a short burst of touch tones. Each service has its own tune, made from its
 address. The volume buttons on the Playdate control it.
 

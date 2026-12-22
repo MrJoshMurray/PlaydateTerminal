@@ -91,7 +91,8 @@ static int l_send(lua_State* L) {
     const char* text = pd->lua->getArgString(1);
     if (!text) return 0;
     vt.scroll_offset = 0;
-    telnet_send_user_text(&telnet, text, strlen(text));
+    if (viewdata) telnet_send_user_text(&telnet, text, strlen(text));
+    else telnet_type(&telnet, text, strlen(text));
     return 0;
 }
 
@@ -102,7 +103,7 @@ static int l_send_arrow(lua_State* L) {
     if (!dir || !dir[0]) return 0;
     char seq[3] = { 0x1B, vt.app_cursor ? 'O' : '[', dir[0] };
     vt.scroll_offset = 0;
-    telnet_send_user_text(&telnet, seq, sizeof(seq));
+    telnet_type(&telnet, seq, sizeof(seq));
     return 0;
 }
 

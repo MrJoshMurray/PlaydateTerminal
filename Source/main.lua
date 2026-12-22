@@ -45,6 +45,8 @@ local lastState = "idle"
 local toastText, toastUntil = nil, 0
 local aDownAt = nil       -- when A was pressed, to tell a tap from a hold
 local backspaces = 0      -- typed on the system keyboard but not yet sent
+local askPrompt = nil     -- what the system keyboard is filling in, if anything
+local askOKLabel = nil    -- and what OK will do with it
 
 local HOLD_MS <const> = 400
 
@@ -87,6 +89,8 @@ end
 local function openKeyboard(ctrl)
     local kb = playdate.keyboard
     backspaces = 0
+    askPrompt = nil
+    kb.setCapitalizationBehavior(kb.kCapitalizationNormal)
     kb.textChangedCallback = function()
         local text = kb.text
         kb.text = "" -- nothing is stored up, so an empty text means a deletion
@@ -131,20 +135,27 @@ local function hangUp()
     directoryUI:show()
 end
 
--- Accepts "host" or "host:port".
+-- Playdate's keyboard again, this time to fill in a box. onOK gets the text.
+local function ask(prompt, text, capitals, onOK, okLabel)
+    local kb = playdate.keyboard
+    askPrompt = prompt
+    askOKLabel = okLabel or "save"
+    kb.setCapitalizationBehavior(capitals and kb.kCapitalizationWords or kb.kCapitalizationNormal)
+    kb.textChangedCallback = nil
+    kb.keyboardWillHideCallback = function(ok)
+        if ok then onOK(kb.text) end
+    end
+    showSystemKeyboard(text)
+end
+
 local function askForAddress()
-    playdate.keyboard.setCapitalizationBehavior(playdate.keyboard.kCapitalizationNormal)
-    playdate.keyboard.textChangedCallback = nil
-    playdate.keyboard.keyboardWillHideCallback = function(ok)
-        local host, port = playdate.keyboard.text:match("^%s*([^%s:]+):?(%d*)%s*$")
-        if not ok or not host then return end
-        port = tonumber(port) or 23
-        if port < 1 or port > 65535 then return end
+    ask("Address to dial", settings.lastAddress or "", false, function(text)
+        local host, port = DirectoryUI.parseAddress(text)
+        if not host then return end
         settings.lastAddress = host .. ":" .. port
         playdate.datastore.write(settings, "settings")
         dial({ name = host, host = host, port = port })
-    end
-    showSystemKeyboard(settings.lastAddress or "")
+    end, "call")
 end
 
 local function setupMenu()
@@ -263,9 +274,12 @@ function playdate.update()
             send("\b")
         end
     elseif directoryUI.visible then
-        directoryUI:update(dial, askForAddress, function()
-            if state == "connected" or state == "closed" then directoryUI:hide() end
-        end)
+        directoryUI:update({
+            dial = dial, dialAddress = askForAddress, ask = ask,
+            back = function()
+                if state == "connected" or state == "closed" then directoryUI:hide() end
+            end,
+        })
     elseif dialling then
         updateDialling(state, now)
     elseif keyboardUI.visible then
@@ -278,6 +292,9 @@ function playdate.update()
 
     if directoryUI.visible then
         directoryUI:draw(state == "connected" or state == "closed")
+        if askPrompt and playdate.keyboard.isVisible() then
+            directoryUI:drawTyping(askPrompt, askOKLabel, playdate.keyboard.text, playdate.keyboard.left())
+        end
         keyboardUI.dirty = true
     elseif dialling then
         modem:draw(target.host, target.port, state, errorText)

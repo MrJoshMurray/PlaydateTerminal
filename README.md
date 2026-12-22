@@ -48,9 +48,16 @@ The system menu has Directory, Hang up and View (80 col, 50 col, Viewdata).
 
 ## Directory setup
 
+### On the Playdate
+Highlight a service and press **Right** to change its name, address, type or position, or to
+delete it. **Add a service...** is at the end of the list. Changes are saved straight away, in
+`my-directory.json` in the game's Data folder, which from then on is used in place of the files
+below. **Restore the original list...** deletes it again.
+
+### From a computer
 You can place your host list in the `Source` directory before packaging, or keep it in your Playdate data folder. The project supports two formats.
 
-### 1. JSON format
+#### 1. JSON format
 Use `Source/directory.json` or `Source/hosts.json`.
 
 ```json
@@ -62,7 +69,7 @@ Use `Source/directory.json` or `Source/hosts.json`.
 ]
 ```
 
-### 2. Plain text format
+#### 2. Plain text format
 Use `Source/hosts.txt` or `Source/directory.txt`.
 
 ```text

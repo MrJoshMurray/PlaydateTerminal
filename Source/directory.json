@@ -17,11 +17,6 @@
     "mode": "teletext"
   },
   {
-    "name": "Telehack",
-    "host": "telehack.com",
-    "port": 23
-  },
-  {
     "name": "NXtel Viewdata",
     "host": "nx.nxtel.org",
     "port": 23280,
@@ -34,6 +29,17 @@
     "mode": "teletext"
   },
   {
+    "name": "CCl4 Viewdata",
+    "host": "fish.ccl4.org",
+    "port": 23,
+    "mode": "teletext"
+  },
+  {
+    "name": "Telehack",
+    "host": "telehack.com",
+    "port": 23
+  },
+  {
     "name": "Level 29 BBS",
     "host": "bbs.fozztexx.com",
     "port": 23
@@ -41,6 +47,36 @@
   {
     "name": "Vertrauen BBS",
     "host": "vert.synchro.net",
+    "port": 23
+  },
+  {
+    "name": "Frontier BBS",
+    "host": "frontierbbs.co.uk",
+    "port": 23
+  },
+  {
+    "name": "Magnum BBS",
+    "host": "magnumbbs.net",
+    "port": 23
+  },
+  {
+    "name": "MUD1",
+    "host": "british-legends.com",
+    "port": 27750
+  },
+  {
+    "name": "MUD2",
+    "host": "mudii.co.uk",
+    "port": 23
+  },
+  {
+    "name": "Discworld",
+    "host": "discworld.starturtle.net",
+    "port": 23
+  },
+  {
+    "name": "NetHack",
+    "host": "nethack.alt.org",
     "port": 23
   },
   {
@@ -52,5 +88,15 @@
     "name": "ASCII Star Wars",
     "host": "towel.blinkenlights.nl",
     "port": 23
+  },
+  {
+    "name": "GB7DJK DX",
+    "host": "gb7djk.dxcluster.net",
+    "port": 7300
+  },
+  {
+    "name": "GB7CIP",
+    "host": "gb7cip.theskywaves.net",
+    "port": 6300
   }
 ]

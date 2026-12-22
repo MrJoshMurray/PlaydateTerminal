@@ -27,7 +27,7 @@ Dial into the living world of bulletin boards, Viewdata and text games, all from
 
 1. Download the zip. There's no need to unzip it.
 2. Upload it at https://play.date/account/sideload/
-3. On your Playdate, go to Settings > Games and download it.
+3. On your Playdate, check for new games in the Game Library and download it.
 
 **Good to know**
 

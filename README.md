@@ -169,6 +169,16 @@ python3 tools/bridge.py --mode proxy --port 2323 --target telehack.com:23
 
 ---
 
+## Credits
+
+- [vidtex](https://codeberg.org/simonlaszcz/vidtex) by Simon Laszcz, a Viewdata client for Linux and
+  UNIX, was consulted during early development to check how Viewdata pages should behave, such as
+  colours resetting on each new row. vidtex is licensed under the GPL v3; none of its code is
+  knowingly included here.
+- Terminal fonts: the X11 `5x8`, `8x13` and `8x13B` fonts, and `unscii-8` from
+  [unscii](http://viznut.fi/unscii/) by Viznut. All are in the public domain.
+- The code, artwork and text were made with the help of generative AI.
+
 ## Licence
 
-MIT Licence.
+MIT Licence. See [LICENSE](LICENSE). The fonts in `fonts/` are in the public domain.

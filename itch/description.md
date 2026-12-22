@@ -36,6 +36,8 @@ Dial into the living world of bulletin boards, Viewdata and text games, all from
 - The services are run by other people. They may change, go offline, or include content for adults.
 - GB7DJK is an amateur radio DX cluster and asks for a callsign.
 
+**Thanks** to Simon Laszcz, whose [vidtex](https://codeberg.org/simonlaszcz/vidtex) client was a helpful reference for how Viewdata should behave.
+
 **Made with AI:** the code, artwork and text were made with the help of generative AI.
 
 An unofficial app, not affiliated with Panic or with any of the services listed.

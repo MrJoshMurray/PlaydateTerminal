@@ -26,6 +26,9 @@ This project is designed to behave like a small, portable terminal emulator: it 
 On Playdate's keyboard, letters are sent as you type them, OK sends Enter and Cancel just
 closes it. Viewdata services open a number pad first; its ABC key opens the keyboard.
 
+Calls start with a short burst of touch tones. Each service has its own tune, made from its
+address. The volume buttons on the Playdate control it.
+
 The system menu has Directory, Hang up and View (80 col, 50 col, Viewdata).
 
 ---

@@ -15,5 +15,42 @@
     "host": "glasstty.com",
     "port": 6503,
     "mode": "teletext"
+  },
+  {
+    "name": "Telehack",
+    "host": "telehack.com",
+    "port": 23
+  },
+  {
+    "name": "NXtel Viewdata",
+    "host": "nx.nxtel.org",
+    "port": 23280,
+    "mode": "teletext"
+  },
+  {
+    "name": "TEEFAX",
+    "host": "teletext.matrixnetwork.co.uk",
+    "port": 6502,
+    "mode": "teletext"
+  },
+  {
+    "name": "Level 29 BBS",
+    "host": "bbs.fozztexx.com",
+    "port": 23
+  },
+  {
+    "name": "Vertrauen BBS",
+    "host": "vert.synchro.net",
+    "port": 23
+  },
+  {
+    "name": "Internet Chess",
+    "host": "freechess.org",
+    "port": 5000
+  },
+  {
+    "name": "ASCII Star Wars",
+    "host": "towel.blinkenlights.nl",
+    "port": 23
   }
 ]

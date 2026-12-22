@@ -3,3 +3,10 @@
 Amstrad CPC, amstrad.simulant.uk, 464
 Telstar Viewdata, glasstty.com, 6502, teletext
 Telstar Viewdata (Alt), glasstty.com, 6503, teletext
+Telehack, telehack.com, 23
+NXtel Viewdata, nx.nxtel.org, 23280, teletext
+TEEFAX, teletext.matrixnetwork.co.uk, 6502, teletext
+Level 29 BBS, bbs.fozztexx.com, 23
+Vertrauen BBS, vert.synchro.net, 23
+Internet Chess, freechess.org, 5000
+ASCII Star Wars, towel.blinkenlights.nl, 23

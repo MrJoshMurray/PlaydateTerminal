@@ -18,15 +18,22 @@ Download it from [itch.io](https://mrjoshmurray.itch.io/playdateterminal).
 
 ## Controls
 
-| | Terminal | Key pad open |
+| | Directory | During a call |
 |---|---|---|
-| A | Tap: Playdate keyboard. Hold: Esc, Ctrl, Tab and other keys | Press key |
-| B | Enter (# on Viewdata) | Backspace; hold to close |
-| D-pad | Arrow keys (not Viewdata) | Move |
-| Crank | Scroll back (not Viewdata) | Move through the keys |
+| A | Call the service | Tap to type; hold for Esc, Tab, Ctrl and other keys |
+| B | Back to the call, if there is one | Enter (# on Viewdata) |
+| D-pad | Up and down choose; right edits | Arrow keys (not Viewdata) |
+| Crank | Choose | Scroll back (not Viewdata) |
+
+| | Playdate's keyboard | Key pad |
+|---|---|---|
+| A | Type the letter | Press the key |
+| B | Delete | Backspace; hold to close |
+| D-pad | Up and down choose; left and right change column | Move |
+| Crank | Choose a letter | Move through the keys |
 
 On Playdate's keyboard, letters are sent as you type them, OK sends Enter and Cancel just
-closes it. Viewdata services open a number pad first; its ABC key opens the keyboard.
+closes it. On Viewdata services, A opens a number pad first; its ABC key opens the keyboard.
 
 Some services (DX clusters, for example) don't echo what you type. For those the line is shown
 and edited on the Playdate, and sent when you press OK.
@@ -151,21 +158,6 @@ python3 tools/test_telnet_server.py
 ```bash
 python3 tools/bridge.py --mode proxy --port 2323 --target telehack.com:23
 ```
-
----
-
-## Controls
-
-| Action | Control |
-|---|---|
-| Move virtual keyboard highlight | D-pad up/down/left/right |
-| Select key | A button |
-| Backspace / dismiss | B button |
-| Crank input | Crank rotation |
-| Open system menu | System menu button |
-| Toggle keyboard | System menu → Keyboard |
-| Connect to host | System menu → Connect |
-| Disconnect | System menu → Disconnect |
 
 ---
 

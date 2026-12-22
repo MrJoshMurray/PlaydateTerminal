@@ -18,4 +18,3 @@ NetHack, nethack.alt.org, 23
 Internet Chess, freechess.org, 5000
 ASCII Star Wars, towel.blinkenlights.nl, 23
 GB7DJK DX, gb7djk.dxcluster.net, 7300
-GB7CIP, gb7cip.theskywaves.net, 6300

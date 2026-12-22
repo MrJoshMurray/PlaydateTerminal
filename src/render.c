@@ -41,6 +41,14 @@ static int first_row(int cursor_y, int rows, int cell_h, int height) {
     return cursor_y - fit + 1;
 }
 
+// First column to show, moving in steps so that the text doesn't slide with
+// every letter typed.
+static int first_col(int cursor_x, int cell_w, int width) {
+    int fit = width / cell_w;
+    if (width >= SCREEN_W || cursor_x < fit) return 0;
+    return (cursor_x - fit + 8) / 8 * 8;
+}
+
 // Dither standing in for colour: `tone` runs from 0 (black) to 16 (white). The
 // pattern is fixed to the screen, so equal tones join up between cells.
 static uint16_t shade(int tone, int x, int y) {
@@ -61,14 +69,15 @@ void render_vt100(const VT100Context* vt, uint8_t* frame, RenderOptions opt, Ren
     int w = small ? 5 : 8, h = small ? 10 : 13;
     uint16_t mask = (uint16_t)(0xFFFF << (16 - w));
     int top = vt->scroll_offset ? 0 : first_row(vt->cursor_y, vt->rows, h, opt.height);
+    int left = vt->scroll_offset ? 0 : first_col(vt->cursor_x, w, opt.width);
     int y = 0;
 
     for (int r = top; r < vt->rows && y < opt.height; r++, y += h) {
         const VTCell* cells = vt100_view_row(vt, r);
         memset(rowbuf, 0, sizeof(rowbuf));
-        for (int c = 0; cells && c < vt->cols; c++) {
+        for (int c = left; cells && c < vt->cols; c++) {
             VTCell cell = cells[c];
-            int fg = cell.fg, bg = cell.bg, x = c * w;
+            int fg = cell.fg, bg = cell.bg, x = (c - left) * w;
             bool bold = (cell.attr & VT_ATTR_BOLD) != 0;
             if (bold && fg < 8) fg |= 8;
             if (cell.attr & VT_ATTR_INVERSE) {
@@ -124,13 +133,14 @@ void render_teletext(const TeletextContext* tt, uint8_t* frame, RenderOptions op
     const int w = 10, h = 10;
     const uint16_t mask = 0xFFC0;
     int top = first_row(tt->cursor_y, TELETEXT_ROWS, h, opt.height);
+    int left = first_col(tt->cursor_x, w, opt.width);
     int y = 0;
 
     for (int r = top; r < TELETEXT_ROWS && y < opt.height; r++, y += h) {
         memset(rowbuf, 0, sizeof(rowbuf));
-        for (int c = 0; c < TELETEXT_COLS; c++) {
+        for (int c = left; c < TELETEXT_COLS; c++) {
             TeletextCell cell = tt->cells[r][c];
-            int x = c * w;
+            int x = (c - left) * w;
             bool hidden = (cell.conceal && !tt->reveal) || (cell.flash && !opt.blink_on);
             bool paper = cell.bg != 0;
             bool cursor = tt->cursor_visible && opt.blink_on && r == tt->cursor_y && c == tt->cursor_x;

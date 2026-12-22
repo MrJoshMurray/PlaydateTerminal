@@ -16,12 +16,15 @@ This project is designed to behave like a small, portable terminal emulator: it 
 
 ## Controls
 
-| | Terminal | Keyboard open |
+| | Terminal | Key pad open |
 |---|---|---|
-| A | Open keyboard | Press key |
+| A | Tap: Playdate keyboard. Hold: Esc, Ctrl, Tab and other keys | Press key |
 | B | Enter (# on Viewdata) | Backspace; hold to close |
 | D-pad | Arrow keys (not Viewdata) | Move |
 | Crank | Scroll back (not Viewdata) | Move through the keys |
+
+On Playdate's keyboard, letters are sent as you type them, OK sends Enter and Cancel just
+closes it. Viewdata services open a number pad first; its ABC key opens the keyboard.
 
 The system menu has Directory, Hang up and View (80 col, 50 col, Viewdata).
 

@@ -40,14 +40,23 @@ local dialStart = 0
 local connectedAt = 0
 local lastState = "idle"
 local toastText, toastUntil = nil, 0
+local aDownAt = nil       -- when A was pressed, to tell a tap from a hold
+local backspaces = 0      -- typed on the system keyboard but not yet sent
+
+local HOLD_MS <const> = 400
 
 local function toast(text)
     toastText = text
     toastUntil = playdate.getCurrentTimeMilliseconds() + TOAST_MS
 end
 
+local function hideKeyboards()
+    keyboardUI:hide()
+    playdate.keyboard.hide()
+end
+
 local function setView(newView)
-    if view ~= newView then keyboardUI:hide() end
+    if view ~= newView then hideKeyboards() end
     view = newView
     term_setView(newView)
     if newView ~= "viewdata" and settings.textView ~= newView then
@@ -64,10 +73,35 @@ local function send(text)
     term_send(text)
 end
 
+-- Playdate's own keyboard, sending each letter as it is typed. OK is Enter.
+local function openKeyboard(ctrl)
+    local kb = playdate.keyboard
+    backspaces = 0
+    kb.textChangedCallback = function()
+        local text = kb.text
+        kb.text = "" -- nothing is stored up, so an empty text means a deletion
+        if text == "" then
+            -- Cancel looks the same at first, so wait a moment before sending.
+            backspaces += 1
+            return
+        end
+        local code = text:upper():byte()
+        if ctrl and code >= 64 and code <= 95 then text = string.char(code - 64) end
+        ctrl = false
+        if text ~= "\0" then send(text) end
+    end
+    kb.keyboardWillHideCallback = function(ok)
+        backspaces = 0
+        if ok then send("\r") end
+    end
+    kb.show("")
+end
+
 local function dial(entry)
     target = entry
     directoryUI:hide()
-    keyboardUI:hide()
+    hideKeyboards()
+    aDownAt = nil
     toastText = nil
     setView((entry.mode == "teletext" or entry.mode == "viewdata") and "viewdata" or settings.textView)
     viewMenuItem:setValue(LABEL_FOR_VIEW[view])
@@ -81,13 +115,14 @@ local function hangUp()
     term_hangUp()
     dialling = false
     lastState = "idle"
-    keyboardUI:hide()
+    hideKeyboards()
     directoryUI:show()
 end
 
 -- Accepts "host" or "host:port".
 local function askForAddress()
     playdate.keyboard.setCapitalizationBehavior(playdate.keyboard.kCapitalizationNormal)
+    playdate.keyboard.textChangedCallback = nil
     playdate.keyboard.keyboardWillHideCallback = function(ok)
         local host, port = playdate.keyboard.text:match("^%s*([^%s:]+):?(%d*)%s*$")
         if not ok or not host then return end
@@ -103,16 +138,27 @@ end
 local function setupMenu()
     -- Playdate allows three items at most.
     local menu = playdate.getSystemMenu()
-    menu:addMenuItem("Directory", function() directoryUI:show() end)
+    menu:addMenuItem("Directory", function()
+        hideKeyboards()
+        directoryUI:show()
+    end)
     menu:addMenuItem("Hang up", hangUp)
     viewMenuItem = menu:addOptionsMenuItem("View", VIEW_LABELS, LABEL_FOR_VIEW[view], function(label)
         setView(VIEW_FOR_LABEL[label])
     end)
 end
 
-local function updateTerminal()
+local function updateTerminal(now)
+    -- Tap A to type; hold it for Esc, Ctrl and so on.
     if playdate.buttonJustPressed(playdate.kButtonA) then
-        keyboardUI:show(view == "viewdata")
+        aDownAt = now
+    elseif aDownAt and playdate.buttonJustReleased(playdate.kButtonA) then
+        aDownAt = nil
+        if view == "viewdata" then keyboardUI:show("pad", openKeyboard) else openKeyboard() end
+        return
+    elseif aDownAt and now - aDownAt > HOLD_MS and view ~= "viewdata" then
+        aDownAt = nil
+        keyboardUI:show("keys", openKeyboard)
         return
     end
     if playdate.buttonJustPressed(playdate.kButtonB) then send("\r") end
@@ -182,14 +228,18 @@ function playdate.update()
         playdate.setAutoLockDisabled(state == "connected")
         if state == "connected" then connectedAt = now end
         if state == "closed" then
-            keyboardUI:hide()
+            hideKeyboards()
             toast("Call ended. Press B for the directory.")
         end
         lastState = state
     end
 
     if playdate.keyboard.isVisible() then
-        -- The system keyboard has the buttons; just keep drawing behind it.
+        -- The system keyboard has the buttons; just keep drawing beside it.
+        while backspaces > 0 do
+            backspaces -= 1
+            send("\b")
+        end
     elseif directoryUI.visible then
         directoryUI:update(dial, askForAddress, function()
             if state == "connected" or state == "closed" then directoryUI:hide() end
@@ -199,7 +249,7 @@ function playdate.update()
     elseif keyboardUI.visible then
         keyboardUI:update(send)
     elseif state == "connected" then
-        updateTerminal()
+        updateTerminal(now)
     elseif playdate.buttonJustPressed(playdate.kButtonB) then
         directoryUI:show()
     end
@@ -211,7 +261,8 @@ function playdate.update()
         modem:draw(target.host, target.port, state, errorText)
         keyboardUI.dirty = true
     else
-        term_draw(keyboardUI.visible and VirtualKeyboard.TOP or 240, (now // BLINK_MS) % 2 == 0)
+        local typingWidth = playdate.keyboard.isVisible() and playdate.keyboard.left() or 400
+        term_draw(keyboardUI.visible and VirtualKeyboard.TOP or 240, typingWidth, (now // BLINK_MS) % 2 == 0)
         keyboardUI:draw()
         drawToast(now)
     end

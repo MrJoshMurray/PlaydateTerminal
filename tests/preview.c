@@ -1,4 +1,4 @@
-// Renders captured bytes to a PBM image: preview vt80|vt50|viewdata [height] < in > out.pbm
+// Renders captured bytes to a PBM image: preview vt80|vt50|viewdata [height [width]] < in > out.pbm
 #include "render.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +18,7 @@ int main(int argc, char** argv) {
         if (viewdata) teletext_write(&t, buf, n);
         else vt100_write(&v, buf, n);
     }
-    RenderOptions opt = { argc > 2 ? atoi(argv[2]) : SCREEN_H, true };
+    RenderOptions opt = { argc > 2 ? atoi(argv[2]) : SCREEN_H, argc > 3 ? atoi(argv[3]) : SCREEN_W, true };
     if (viewdata) render_teletext(&t, frame, opt, NULL);
     else render_vt100(&v, frame, opt, NULL);
     printf("P4\n%d %d\n", SCREEN_W, SCREEN_H);

@@ -120,11 +120,12 @@ static int l_reveal(lua_State* L) {
 
 static void mark_dirty(int first, int last) { pd->graphics->markUpdatedRows(first, last); }
 
-// term_draw(height, blinkOn)
+// term_draw(height, width, blinkOn)
 static int l_draw(lua_State* L) {
     (void)L;
-    RenderOptions opt = { pd->lua->getArgInt(1), pd->lua->getArgBool(2) != 0 };
+    RenderOptions opt = { pd->lua->getArgInt(1), pd->lua->getArgInt(2), pd->lua->getArgBool(3) != 0 };
     if (opt.height < 0 || opt.height > SCREEN_H) opt.height = SCREEN_H;
+    if (opt.width < 1 || opt.width > SCREEN_W) opt.width = SCREEN_W;
     uint8_t* frame = pd->graphics->getFrame();
     if (!frame) return 0;
     if (viewdata) render_teletext(&teletext, frame, opt, mark_dirty);

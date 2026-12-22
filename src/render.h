@@ -10,6 +10,7 @@
 
 typedef struct {
     int height;    // draw only the top part of the screen (the keyboard has the rest)
+    int width;     // likewise the left part, beside the system keyboard
     bool blink_on; // current phase for flashing text and the cursor
 } RenderOptions;
 

@@ -1,5 +1,6 @@
--- On-screen keyboard: D-pad or crank to move, A to press, B for backspace,
--- hold B to close. Viewdata services get a number pad instead of letters.
+-- Small key pads: numbers for Viewdata services, and the keys that Playdate's
+-- own keyboard (used for all other typing, see main.lua) doesn't have.
+-- D-pad or crank to move, A to press, B for backspace, hold B to close.
 
 local gfx <const> = playdate.graphics
 
@@ -11,19 +12,11 @@ VirtualKeyboard.TOP = 138 -- the terminal keeps everything above this line
 local HOLD_MS <const> = 500
 
 local LAYOUTS = {
-    abc = {
-        { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=" },
-        { "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "BACK" },
-        { "a", "s", "d", "f", "g", "h", "j", "k", "l", "'", "ENTER" },
-        { "SHIFT", "z", "x", "c", "v", "b", "n", "m", ",", ".", "/" },
-        { "SYM", "CTRL", "ESC", "TAB", "SPACE", "CLOSE" },
-    },
-    sym = {
-        { "!", "\"", "#", "$", "%", "^", "&", "*", "(", ")", "_", "+" },
-        { "~", "`", "{", "}", "[", "]", "|", "\\", ":", ";", "BACK" },
-        { "<", ">", "?", "@", "'", "-", "=", "/", "ENTER" },
-        { "LEFT", "DOWN", "UP", "RIGHT", "HOME", "END", "DEL" },
-        { "ABC", "CTRL", "ESC", "TAB", "SPACE", "CLOSE" },
+    keys = {
+        { "ESC", "TAB", "CTRL", "DEL" },
+        { "LEFT", "DOWN", "UP", "RIGHT" },
+        { "HOME", "END", "BACK", "ENTER" },
+        { "ABC", "CLOSE" },
     },
     pad = {
         { "1", "2", "3", "BACK" },
@@ -33,14 +26,8 @@ local LAYOUTS = {
     },
 }
 
--- Key widths relative to a letter key; anything not listed is 1.
-local WEIGHTS = {
-    BACK = 2, ENTER = 2, SHIFT = 2, SPACE = 4, SYM = 1.5, ABC = 1.5, PAD = 1.5, CTRL = 1.5,
-    ESC = 1.5, TAB = 1.5, CLOSE = 2, REVEAL = 2,
-}
-
 local SEQUENCES = {
-    SPACE = " ", BACK = "\b", ENTER = "\r", ESC = "\27", TAB = "\t",
+    BACK = "\b", ENTER = "\r", ESC = "\27", TAB = "\t",
     HOME = "\27[H", END = "\27[F", DEL = "\27[3~",
 }
 local ARROWS = { UP = "A", DOWN = "B", RIGHT = "C", LEFT = "D" }
@@ -50,20 +37,19 @@ function VirtualKeyboard.new()
     self.font = gfx.font.new("/System/Fonts/Roobert-11-Medium") or gfx.getSystemFont()
     self.visible = false
     self.keys = {}
-    self:setLayout("abc")
+    self:setLayout("keys")
     return self
 end
 
 -- Works out where each key goes so that every row fills the screen width.
 function VirtualKeyboard:setLayout(name)
     self.layout = name
-    self.shift, self.ctrl = false, false
     self.rows = {}
     self.rowH = 100 // #LAYOUTS[name]
     for r, labels in ipairs(LAYOUTS[name]) do
         local total = 0
         local function weight(label)
-            return (name == "pad" and #label > 1) and 2 or WEIGHTS[label] or 1
+            return (name == "pad" and #label > 1) and 2 or 1
         end
         for _, label in ipairs(labels) do total += weight(label) end
         local row, used = {}, 0
@@ -79,13 +65,10 @@ function VirtualKeyboard:setLayout(name)
     self.dirty = true
 end
 
-function VirtualKeyboard:show(viewdata)
-    if self.viewdata ~= viewdata or not self.shownBefore then
-        self:setLayout(viewdata and "pad" or "abc")
-        if not viewdata then self.row = 2 end
-    end
-    self.shownBefore = true
-    self.viewdata = viewdata
+-- onABC(ctrl) opens the letter keyboard; ctrl means the next letter is a Ctrl key.
+function VirtualKeyboard:show(layout, onABC)
+    if self.layout ~= layout then self:setLayout(layout) end
+    self.onABC = onABC
     self.visible = true
     self.dirty = true
     self.bDownAt = nil
@@ -148,35 +131,17 @@ function VirtualKeyboard:update(onSend)
 end
 
 function VirtualKeyboard:press(label, onSend)
-    self.dirty = true
     if label == "CLOSE" then
         self:hide()
-    elseif label == "SYM" then
-        self:setLayout("sym")
-    elseif label == "ABC" then
-        self:setLayout("abc")
-    elseif label == "PAD" then
-        self:setLayout("pad")
-    elseif label == "SHIFT" then
-        self.shift = not self.shift
-    elseif label == "CTRL" then
-        self.ctrl = not self.ctrl
-    elseif label == "TAB" and self.viewdata then
-        self:setLayout("pad") -- shown as PAD: Viewdata has no use for Tab
+    elseif label == "ABC" or label == "CTRL" then
+        self:hide()
+        self.onABC(label == "CTRL")
     elseif label == "REVEAL" then
         term_reveal()
     elseif ARROWS[label] then
-        if not self.viewdata then term_sendArrow(ARROWS[label]) end
-    elseif SEQUENCES[label] then
-        onSend(SEQUENCES[label])
+        term_sendArrow(ARROWS[label])
     else
-        local ch = self.shift and label:upper() or label
-        if self.ctrl then
-            local code = label:upper():byte()
-            ch = (code >= 65 and code <= 95) and string.char(code - 64) or ch
-        end
-        self.shift, self.ctrl = false, false
-        onSend(ch)
+        onSend(SEQUENCES[label] or label)
     end
 end
 
@@ -191,10 +156,7 @@ function VirtualKeyboard:draw()
     for r, row in ipairs(self.rows) do
         for c, key in ipairs(row) do
             local label = key.label
-            if self.viewdata and label == "TAB" then label = "PAD" end
-            if self.shift and #label == 1 then label = label:upper() end
             local selected = r == self.row and c == self.col
-            local latched = (label == "SHIFT" and self.shift) or (label == "CTRL" and self.ctrl)
 
             gfx.setColor(gfx.kColorBlack)
             if selected then
@@ -202,7 +164,6 @@ function VirtualKeyboard:draw()
                 gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
             else
                 gfx.drawRoundRect(key.x + 1, key.y, key.w - 2, rowH - 2, 3)
-                if latched then gfx.fillRect(key.x + 4, key.y + rowH - 6, key.w - 8, 2) end
             end
             local w = self.font:getTextWidth(label)
             self.font:drawText(label, key.x + (key.w - w) // 2, key.y + (rowH - 2 - self.font:getHeight()) // 2 + 1)

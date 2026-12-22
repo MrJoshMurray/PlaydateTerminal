@@ -3,6 +3,12 @@
 
 #define CONNECT_TIMEOUT_MS 15000
 
+// Playdate doesn't always report a failed call (with no Wi-Fi set up it says
+// nothing at all), so we keep our own time. Joining Wi-Fi can take over 10s.
+#define WIFI_LIMIT_MS 15000
+#define CALL_LIMIT_MS 30000
+#define WIFI_SETTLE_MS 5000 // ignore a "no network" left over from an earlier call
+
 static PlaydateAPI* pd;
 static const struct playdate_tcp* tcp;
 
@@ -12,6 +18,7 @@ static char error_text[64];
 static char want_host[128];
 static int want_port;
 static int request_id;     // tells stale permission replies from the current one
+static unsigned int call_started;
 static bool remote_closed; // hung up, but there may still be data to read
 
 static char tx[1024];      // bytes the network stack couldn't take yet
@@ -20,7 +27,7 @@ static size_t tx_len;
 static const char* describe(PDNetErr err) {
     switch (err) {
         case NET_NO_DEVICE: return "No Wi-Fi hardware";
-        case NET_NOT_CONNECTED_TO_AP: return "Not connected to Wi-Fi";
+        case NET_NOT_CONNECTED_TO_AP: return "No Wi-Fi connection";
         case NET_CONNECTION_CLOSED: return "Connection refused";
         case NET_BUSY: return "Network busy";
         case NET_READ_TIMEOUT: case NET_WRITE_TIMEOUT: return "No answer";
@@ -59,6 +66,7 @@ static void open_connection(void) {
         return;
     }
     state = NET_CONNECTING;
+    call_started = pd->system->getCurrentTimeMilliseconds();
     tcp->setConnectTimeout(conn, CONNECT_TIMEOUT_MS);
     tcp->setConnectionClosedCallback(conn, on_closed);
     PDNetErr err = tcp->open(conn, on_open, NULL);
@@ -84,19 +92,23 @@ void net_connect(const char* host, int port) {
     else if (r == kAccessDeny) fail("Network access not allowed");
 }
 
-void net_close(void) {
+static void drop_connection(void) {
     TCPConnection* old = conn;
     conn = NULL; // first, so that callbacks from closing are ignored
+    if (old) {
+        tcp->close(old);
+        tcp->release(old);
+    }
+}
+
+void net_close(void) {
     state = NET_IDLE;
     request_id++;
     remote_closed = false;
     tx_len = 0;
     memset(error_text, 0, sizeof(error_text));
     memset(want_host, 0, sizeof(want_host));
-    if (old) {
-        tcp->close(old);
-        tcp->release(old);
-    }
+    drop_connection();
 }
 
 NetState net_state(void) { return state; }
@@ -140,4 +152,21 @@ void net_send(const char* data, size_t len) {
     tx_len += len;
 }
 
-void net_update(void) { flush_tx(); }
+static void check_time(void) {
+    if (state != NET_CONNECTING) return;
+    unsigned int elapsed = pd->system->getCurrentTimeMilliseconds() - call_started;
+    WifiStatus wifi = pd->network->getStatus();
+    const char* why = NULL;
+    if (wifi == kWifiNotAvailable && elapsed > WIFI_SETTLE_MS) why = "No Wi-Fi network found";
+    else if (wifi != kWifiConnected && elapsed > WIFI_LIMIT_MS) why = "No Wi-Fi connection";
+    else if (elapsed > CALL_LIMIT_MS) why = "No answer";
+    if (why) {
+        fail(why);
+        drop_connection();
+    }
+}
+
+void net_update(void) {
+    check_time();
+    flush_tx();
+}

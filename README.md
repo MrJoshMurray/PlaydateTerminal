@@ -4,6 +4,8 @@ A standalone ANSI/VT100 and Teletext (Mode 7) terminal client for the Playdate h
 
 This project is designed to behave like a small, portable terminal emulator: it connects over Telnet, renders ANSI escape sequences, supports Teletext pages, and offers a Playdate-friendly on-screen keyboard and dialler.
 
+Download it from [itch.io](https://mrjoshmurray.itch.io/playdateterminal).
+
 ## Features
 
 - ANSI/VT100: 80 x 24, or 50 x 18 in larger type. Scroll regions, line and character

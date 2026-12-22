@@ -73,6 +73,13 @@ local function send(text)
     term_send(text)
 end
 
+-- Crank movement builds up until it is read, and would otherwise all be passed
+-- to the keyboard as it opens, spinning it away from where it should start.
+local function showSystemKeyboard(text)
+    playdate.getCrankChange()
+    playdate.keyboard.show(text)
+end
+
 -- Playdate's own keyboard, sending each letter as it is typed. OK is Enter.
 local function openKeyboard(ctrl)
     local kb = playdate.keyboard
@@ -94,7 +101,7 @@ local function openKeyboard(ctrl)
         backspaces = 0
         if ok then send("\r") end
     end
-    kb.show("")
+    showSystemKeyboard("")
 end
 
 local function dial(entry)
@@ -132,7 +139,7 @@ local function askForAddress()
         playdate.datastore.write(settings, "settings")
         dial({ name = host, host = host, port = port })
     end
-    playdate.keyboard.show(settings.lastAddress or "")
+    showSystemKeyboard(settings.lastAddress or "")
 end
 
 local function setupMenu()

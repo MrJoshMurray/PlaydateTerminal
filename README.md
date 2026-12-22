@@ -49,7 +49,7 @@ The system menu has Directory, Hang up and View (80 col, 50 col, Viewdata).
 ## Directory setup
 
 ### On the Playdate
-Highlight a service and press **Right** to change its name, address, type or position, or to
+Highlight a service and press **Right** to change its name, address, view or position, or to
 delete it. **Add a service...** is at the end of the list. Changes are saved straight away, in
 `my-directory.json` in the game's Data folder, which from then on is used in place of the files
 below. **Restore the original list...** deletes it again.
@@ -81,7 +81,9 @@ Local VT100 Test Server, 127.0.0.1, 2323
 Local Teletext Server, 127.0.0.1, 2324
 ```
 
-Add `"mode": "teletext"` (or a fourth column in the text format) for Viewdata services.
+Add `"mode": "teletext"` (or a fourth column in the text format) for Viewdata services, or
+`"mode": "50"` for 50 columns. Anything else opens in 80 columns. Changing View in the system
+menu lasts for the current call.
 
 The app starts in the directory. Choose with the D-pad or crank and press **A**, or pick
 **Dial an address...** to type `host:port`.

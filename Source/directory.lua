@@ -12,7 +12,7 @@ local VISIBLE_ROWS <const> = 6
 local ROW_H <const> = 28
 local LIST_Y <const> = 38
 local EDITED <const> = "my-directory.json"
-local EDIT_ROWS <const> = { "Name", "Address", "Type", "Position", "Delete" }
+local EDIT_ROWS <const> = { "Name", "Address", "View", "Position", "Delete" }
 
 function DirectoryUI.new()
     local self = setmetatable({}, DirectoryUI)
@@ -23,6 +23,17 @@ function DirectoryUI.new()
     self.scroll = 0
     self:load()
     return self
+end
+
+-- An entry's mode is "teletext" (or "viewdata"), "50", or nothing for 80 columns.
+local VIEWS <const> = { "80", "50", "viewdata" }
+local VIEW_NAMES <const> = { ["80"] = "80 columns", ["50"] = "50 columns", viewdata = "Viewdata" }
+local MODE_FOR_VIEW <const> = { ["50"] = "50", viewdata = "teletext" }
+
+function DirectoryUI.viewFor(entry)
+    local mode = tostring(entry.mode)
+    if mode == "teletext" or mode == "viewdata" then return "viewdata" end
+    return mode == "50" and "50" or "80"
 end
 
 local function readJSON(path)
@@ -207,9 +218,9 @@ function DirectoryUI:updateEditor(handlers)
             entry.host, entry.port = host, port
             self:save()
         end)
-    elseif row == "Type" and (a or side ~= 0) then
-        local viewdata = entry.mode == "teletext" or entry.mode == "viewdata"
-        entry.mode = not viewdata and "teletext" or nil
+    elseif row == "View" and (a or side ~= 0) then
+        local at = table.indexOfElement(VIEWS, DirectoryUI.viewFor(entry)) - 1
+        entry.mode = MODE_FOR_VIEW[VIEWS[(at + (a and 1 or side)) % #VIEWS + 1]]
         self:save()
     elseif row == "Position" and side ~= 0 then
         local to = self.selected + side
@@ -269,11 +280,10 @@ function DirectoryUI:drawEditor()
     elseif row == "Delete" then footer = self.confirming and "A: yes, delete it    B: no" or "A: delete    B: done" end
     drawFrame(self, "Edit " .. entry.name, footer)
 
-    local viewdata = entry.mode == "teletext" or entry.mode == "viewdata"
     local values = {
         Name = entry.name,
         Address = entry.host .. ":" .. entry.port,
-        Type = viewdata and "Viewdata" or "Terminal",
+        View = VIEW_NAMES[DirectoryUI.viewFor(entry)],
         Position = self.selected .. " of " .. #self.entries,
         Delete = self.confirming and "Are you sure?" or "",
     }

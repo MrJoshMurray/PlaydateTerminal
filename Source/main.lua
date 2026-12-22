@@ -32,9 +32,8 @@ local dialTones = DialTones.new()
 local toastFont = gfx.font.new("/System/Fonts/Roobert-11-Medium") or gfx.getSystemFont()
 
 local settings = playdate.datastore.read("settings") or {}
-if settings.textView ~= "50" then settings.textView = "80" end
 
-local view = settings.textView
+local view = "80"         -- each service has its own; see DirectoryUI.viewFor
 local viewMenuItem = nil
 local target = nil        -- the entry last called
 local dialling = false    -- the dialling screen is up
@@ -64,10 +63,6 @@ local function setView(newView)
     if view ~= newView then hideKeyboards() end
     view = newView
     term_setView(newView)
-    if newView ~= "viewdata" and settings.textView ~= newView then
-        settings.textView = newView
-        playdate.datastore.write(settings, "settings")
-    end
 end
 
 local function send(text)
@@ -117,7 +112,7 @@ local function dial(entry)
     hideKeyboards()
     aDownAt = nil
     toastText = nil
-    setView((entry.mode == "teletext" or entry.mode == "viewdata") and "viewdata" or settings.textView)
+    setView(DirectoryUI.viewFor(entry))
     viewMenuItem:setValue(LABEL_FOR_VIEW[view])
     dialling = true
     dialStart = playdate.getCurrentTimeMilliseconds()

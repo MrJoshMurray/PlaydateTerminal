@@ -21,6 +21,13 @@ static int request_id;     // tells stale permission replies from the current on
 static unsigned int call_started;
 static bool remote_closed; // hung up, but there may still be data to read
 
+// Old connections on their way out. On the device closing may carry on in the
+// background, so they are closed from the main loop (never from a menu or a
+// callback) and their memory is kept for a while afterwards.
+#define MAX_OLD 8
+#define RELEASE_DELAY_MS 10000
+static struct { TCPConnection* conn; bool closed; unsigned int closed_at; } old[MAX_OLD];
+
 static char tx[1024];      // bytes the network stack couldn't take yet
 static size_t tx_len;
 
@@ -93,11 +100,40 @@ void net_connect(const char* host, int port) {
 }
 
 static void drop_connection(void) {
-    TCPConnection* old = conn;
-    conn = NULL; // first, so that callbacks from closing are ignored
-    if (old) {
-        tcp->close(old);
-        tcp->release(old);
+    TCPConnection* c = conn;
+    conn = NULL; // callbacks from it are ignored from here on
+    if (!c) return;
+    for (int i = 0; i < MAX_OLD; i++) {
+        if (old[i].conn) continue;
+        old[i].conn = c;
+        old[i].closed = false;
+        return;
+    }
+    tcp->close(c); // no room to remember it: losing a little memory is safer
+}
+
+static void clear_old(void) {
+    unsigned int now = pd->system->getCurrentTimeMilliseconds();
+    for (int i = 0; i < MAX_OLD; i++) {
+        if (!old[i].conn) continue;
+        if (!old[i].closed) {
+            old[i].closed = true;
+            old[i].closed_at = now;
+            tcp->close(old[i].conn);
+        } else if (now - old[i].closed_at > RELEASE_DELAY_MS) {
+            TCPConnection* c = old[i].conn;
+            old[i].conn = NULL;
+            tcp->release(c);
+        }
+    }
+}
+
+// The app is quitting: close everything, and leave the memory to the system.
+void net_shutdown(void) {
+    net_close();
+    for (int i = 0; i < MAX_OLD; i++) {
+        if (old[i].conn && !old[i].closed) tcp->close(old[i].conn);
+        old[i].conn = NULL;
     }
 }
 
@@ -169,4 +205,5 @@ static void check_time(void) {
 void net_update(void) {
     check_time();
     flush_tx();
+    clear_old();
 }

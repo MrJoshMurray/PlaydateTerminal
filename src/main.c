@@ -157,7 +157,7 @@ int eventHandler(PlaydateAPI* api, PDSystemEvent event, uint32_t arg) {
                 pd->system->error("Could not register %s: %s", functions[i].name, err);
         }
     } else if (event == kEventTerminate && pd) {
-        net_close();
+        net_shutdown();
     }
     return 0;
 }

@@ -93,10 +93,5 @@
     "name": "GB7DJK DX",
     "host": "gb7djk.dxcluster.net",
     "port": 7300
-  },
-  {
-    "name": "GB7CIP",
-    "host": "gb7cip.theskywaves.net",
-    "port": 6300
   }
 ]

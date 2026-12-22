@@ -23,3 +23,6 @@ Source/pdex.*
 
 # Unrelated to this project
 OP-1/
+
+# Packages for itch.io
+itch/*.zip

@@ -1,7 +1,7 @@
 name=Playdate Terminal
-author=Playdate Terminal Team
+author=MrJoshua
 description=ANSI/VT100 and Viewdata terminal for Playdate
-bundleID=com.example.playdateterminal
-version=1.3.3
-buildNumber=8
+bundleID=com.mrjoshua.playdateterminal
+version=1.3.4
+buildNumber=9
 imagePath=launcher

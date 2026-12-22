@@ -8,9 +8,14 @@ static void send_reply(TelnetContext* ctx, uint8_t cmd, uint8_t opt) {
     }
 }
 
-void telnet_send_naws(TelnetContext* ctx, uint16_t cols, uint16_t rows) {
-    ctx->cols = cols;
-    ctx->rows = rows;
+static bool get_bit(const uint8_t* set, uint8_t opt) { return (set[opt >> 3] >> (opt & 7)) & 1; }
+static void set_bit(uint8_t* set, uint8_t opt, bool on) {
+    if (on) set[opt >> 3] |= (uint8_t)(1 << (opt & 7));
+    else set[opt >> 3] &= (uint8_t)~(1 << (opt & 7));
+}
+
+static void send_naws(TelnetContext* ctx) {
+    uint16_t cols = ctx->cols, rows = ctx->rows;
     uint8_t buf[9] = {
         TELNET_IAC, TELNET_SB, TELNET_OPT_NAWS,
         (uint8_t)(cols >> 8), (uint8_t)(cols & 0xFF),
@@ -51,37 +56,41 @@ void telnet_init(TelnetContext* ctx, uint16_t cols, uint16_t rows,
     ctx->user_data = user_data;
 }
 
+void telnet_set_size(TelnetContext* ctx, uint16_t cols, uint16_t rows) {
+    if (ctx->cols == cols && ctx->rows == rows) return;
+    ctx->cols = cols;
+    ctx->rows = rows;
+    if (get_bit(ctx->local_on, TELNET_OPT_NAWS)) send_naws(ctx);
+}
+
+void telnet_reset(TelnetContext* ctx) {
+    ctx->state = TELNET_STATE_DATA;
+    ctx->sb_len = 0;
+    memset(ctx->local_on, 0, sizeof(ctx->local_on));
+    memset(ctx->remote_on, 0, sizeof(ctx->remote_on));
+    memset(ctx->refused_local, 0, sizeof(ctx->refused_local));
+    memset(ctx->refused_remote, 0, sizeof(ctx->refused_remote));
+}
+
 static void handle_opt_do(TelnetContext* ctx, uint8_t opt) {
-    switch (opt) {
-        case TELNET_OPT_SUPPRESS_GA:
-            send_reply(ctx, TELNET_WILL, opt);
-            break;
-        case TELNET_OPT_NAWS:
-            send_reply(ctx, TELNET_WILL, opt);
-            telnet_send_naws(ctx, ctx->cols, ctx->rows);
-            break;
-        case TELNET_OPT_TERMINAL_TYPE:
-            send_reply(ctx, TELNET_WILL, opt);
-            break;
-        case TELNET_OPT_ECHO:
-            send_reply(ctx, TELNET_WONT, opt);
-            break;
-        default:
-            send_reply(ctx, TELNET_WONT, opt);
-            break;
-    }
+    bool ok = opt == TELNET_OPT_SUPPRESS_GA || opt == TELNET_OPT_NAWS || opt == TELNET_OPT_TERMINAL_TYPE;
+    if (get_bit(ok ? ctx->local_on : ctx->refused_local, opt)) return;
+    set_bit(ok ? ctx->local_on : ctx->refused_local, opt, true);
+    send_reply(ctx, ok ? TELNET_WILL : TELNET_WONT, opt);
+    if (opt == TELNET_OPT_NAWS) send_naws(ctx);
 }
 
 static void handle_opt_will(TelnetContext* ctx, uint8_t opt) {
-    switch (opt) {
-        case TELNET_OPT_ECHO:
-        case TELNET_OPT_SUPPRESS_GA:
-            send_reply(ctx, TELNET_DO, opt);
-            break;
-        default:
-            send_reply(ctx, TELNET_DONT, opt);
-            break;
-    }
+    bool ok = opt == TELNET_OPT_ECHO || opt == TELNET_OPT_SUPPRESS_GA;
+    if (get_bit(ok ? ctx->remote_on : ctx->refused_remote, opt)) return;
+    set_bit(ok ? ctx->remote_on : ctx->refused_remote, opt, true);
+    send_reply(ctx, ok ? TELNET_DO : TELNET_DONT, opt);
+}
+
+static void handle_opt_off(TelnetContext* ctx, uint8_t* options, uint8_t cmd, uint8_t opt) {
+    if (!get_bit(options, opt)) return;
+    set_bit(options, opt, false);
+    send_reply(ctx, cmd, opt);
 }
 
 static void handle_subnegotiation(TelnetContext* ctx) {
@@ -157,7 +166,7 @@ void telnet_process_bytes(TelnetContext* ctx, const uint8_t* bytes, size_t len) 
                 break;
 
             case TELNET_STATE_WONT:
-                send_reply(ctx, TELNET_DONT, b);
+                handle_opt_off(ctx, ctx->remote_on, TELNET_DONT, b);
                 ctx->state = TELNET_STATE_DATA;
                 break;
 
@@ -167,7 +176,7 @@ void telnet_process_bytes(TelnetContext* ctx, const uint8_t* bytes, size_t len) 
                 break;
 
             case TELNET_STATE_DONT:
-                send_reply(ctx, TELNET_WONT, b);
+                handle_opt_off(ctx, ctx->local_on, TELNET_WONT, b);
                 ctx->state = TELNET_STATE_DATA;
                 break;
 

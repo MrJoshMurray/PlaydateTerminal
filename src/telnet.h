@@ -49,6 +49,9 @@ typedef struct {
     size_t sb_len;
     uint16_t cols;
     uint16_t rows;
+    // Options in force, so that we only answer changes and can't get into a loop.
+    uint8_t local_on[32], remote_on[32];
+    uint8_t refused_local[32], refused_remote[32];
     TelnetDataCallback on_data;
     TelnetSendCallback on_send;
     void* user_data;
@@ -58,6 +61,7 @@ void telnet_init(TelnetContext* ctx, uint16_t cols, uint16_t rows,
                  TelnetDataCallback on_data, TelnetSendCallback on_send, void* user_data);
 void telnet_process_bytes(TelnetContext* ctx, const uint8_t* bytes, size_t len);
 void telnet_send_user_text(TelnetContext* ctx, const char* text, size_t len);
-void telnet_send_naws(TelnetContext* ctx, uint16_t cols, uint16_t rows);
+void telnet_set_size(TelnetContext* ctx, uint16_t cols, uint16_t rows); // tells the host if it asked
+void telnet_reset(TelnetContext* ctx); // before each new call
 
 #endif // TELNET_H

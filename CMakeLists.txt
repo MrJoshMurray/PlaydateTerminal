@@ -28,6 +28,7 @@ set(SOURCE_FILES
     src/telnet.c
     src/vt100.c
     src/teletext.c
+    src/render.c
 )
 
 if (TOOLCHAIN STREQUAL "armgcc")

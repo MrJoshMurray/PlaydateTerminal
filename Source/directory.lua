@@ -1,223 +1,141 @@
--- Source/directory.lua
--- Directory overlay used to choose a host and dial it from the Playdate UI.
+-- Phone book: choose a service to call, or type in an address.
 --
--- This screen is intentionally lightweight: it loads the saved directory entries,
--- lets the user scroll through them with the crank or D-pad, and then invokes
--- the host dial callback when the player presses A.
+-- Entries come from directory.json (or hosts.txt). A copy in the game's Data
+-- folder takes priority over the one built in.
 
-local graphics = playdate.graphics
+local gfx <const> = playdate.graphics
 
 DirectoryUI = {}
 DirectoryUI.__index = DirectoryUI
 
+local VISIBLE_ROWS <const> = 6
+local ROW_H <const> = 28
+local LIST_Y <const> = 38
+
 function DirectoryUI.new()
     local self = setmetatable({}, DirectoryUI)
+    self.titleFont = gfx.font.new("/System/Fonts/Roobert-11-Bold") or gfx.getSystemFont()
+    self.font = gfx.font.new("/System/Fonts/Roobert-11-Medium") or gfx.getSystemFont()
     self.visible = false
-    self.selectedIndex = 1
-    self.scrollOffset = 0
-    self.entries = {}
-    self.crankAccumulator = 0
-    self:loadDirectory()
+    self.selected = 1
+    self.scroll = 0
+    self:load()
     return self
 end
 
-function DirectoryUI:loadDirectory()
-    self.entries = {}
-
-    -- Prefer JSON first because it is easier to maintain in a real project.
-    -- Fallback to a plain-text host list for simple static directories.
-    local jsonPaths = { "directory.json", "hosts.json" }
-    for _, path in ipairs(jsonPaths) do
-        if playdate.file.exists(path) then
-            local data, err = json.decodeFile(path)
-            if data and type(data) == "table" then
-                for _, item in ipairs(data) do
-                    if item.host then
-                        table.insert(self.entries, {
-                            name = item.name or item.host,
-                            host = item.host,
-                            port = tonumber(item.port) or 23,
-                            mode = item.mode or "vt100"
-                        })
-                    end
-                end
-                if #self.entries > 0 then return end
+local function readJSON(path)
+    local entries = {}
+    local data = playdate.file.exists(path) and json.decodeFile(path)
+    if type(data) == "table" then
+        for _, item in ipairs(data) do
+            if type(item) == "table" and item.host then
+                entries[#entries + 1] = {
+                    name = item.name or item.host, host = item.host,
+                    port = tonumber(item.port) or 23, mode = item.mode,
+                }
             end
         end
     end
-
-    -- 2. Try loading plain text format: hosts.txt or directory.txt (Name, Host, Port)
-    local txtPaths = { "hosts.txt", "directory.txt" }
-    for _, path in ipairs(txtPaths) do
-        if playdate.file.exists(path) then
-            local file = playdate.file.open(path, playdate.file.kFileRead)
-            if file then
-                while true do
-                    local line = file:readline()
-                    if not line then break end
-                    -- Trim whitespace
-                    line = line:match("^%s*(.-)%s*$")
-                    if #line > 0 and not line:find("^#") then
-                        -- Split by comma
-                        local parts = {}
-                        for part in line:gmatch("[^,]+") do
-                            table.insert(parts, part:match("^%s*(.-)%s*$"))
-                        end
-                        if #parts >= 2 then
-                            table.insert(self.entries, {
-                                name = parts[1],
-                                host = parts[2],
-                                port = tonumber(parts[3]) or 23,
-                                mode = parts[4] or "vt100"
-                            })
-                        end
-                    end
-                end
-                file:close()
-                if #self.entries > 0 then return end
-            end
-        end
-    end
-
-    -- 3. Fallback default directory entries
-    self.entries = {
-        { name = "Telehack BBS", host = "telehack.com", port = 23 },
-        { name = "Local Echo Server", host = "127.0.0.1", port = 23 },
-        { name = "Local VT100 Test", host = "127.0.0.1", port = 2323 }
-    }
+    return entries
 end
 
-function DirectoryUI:toggle()
-    self.visible = not self.visible
-    if self.visible then
-        self:loadDirectory()
+-- One per line: Name, Host, Port, Mode. Lines starting with # are comments.
+local function readText(path)
+    local entries = {}
+    local file = playdate.file.exists(path) and playdate.file.open(path, playdate.file.kFileRead)
+    if not file then return entries end
+    local line = file:readline()
+    while line do
+        if not line:find("^%s*#") then
+            local parts = {}
+            for part in line:gmatch("[^,]+") do parts[#parts + 1] = part:match("^%s*(.-)%s*$") end
+            if #parts >= 2 then
+                entries[#entries + 1] = {
+                    name = parts[1], host = parts[2], port = tonumber(parts[3]) or 23, mode = parts[4],
+                }
+            end
+        end
+        line = file:readline()
     end
+    file:close()
+    return entries
+end
+
+function DirectoryUI:load()
+    self.entries = {}
+    for _, source in ipairs({
+        { readJSON, "directory.json" }, { readJSON, "hosts.json" },
+        { readText, "hosts.txt" }, { readText, "directory.txt" },
+    }) do
+        self.entries = source[1](source[2])
+        if #self.entries > 0 then break end
+    end
+    self.entries[#self.entries + 1] = { name = "Dial an address...", manual = true }
 end
 
 function DirectoryUI:show()
+    self:load()
+    self.selected = math.min(self.selected, #self.entries)
     self.visible = true
-    self:loadDirectory()
-end
-
--- Shortens text with an ellipsis so it never overlaps the host:port column.
-function DirectoryUI:truncateToWidth(text, maxWidth)
-    if graphics.getTextSize(text) <= maxWidth then
-        return text
-    end
-
-    local truncated = text
-    while #truncated > 1 and graphics.getTextSize(truncated .. "...") > maxWidth do
-        truncated = truncated:sub(1, #truncated - 1)
-    end
-    return truncated .. "..."
+    playdate.getCrankTicks(12)
 end
 
 function DirectoryUI:hide()
     self.visible = false
 end
 
-function DirectoryUI:update(onDial)
-    if not self.visible then return end
+-- onDial(entry), onManual(), onBack()
+function DirectoryUI:update(onDial, onManual, onBack)
+    local step = playdate.getCrankTicks(12)
+    if playdate.buttonJustPressed(playdate.kButtonUp) then step -= 1 end
+    if playdate.buttonJustPressed(playdate.kButtonDown) then step += 1 end
+    self.selected = (self.selected - 1 + step) % #self.entries + 1
 
-    local count = #self.entries
-    if count == 0 then return end
-
-    -- Navigation using D-pad
-    if playdate.buttonJustPressed(playdate.kButtonUp) then
-        self.selectedIndex = self.selectedIndex - 1
-        if self.selectedIndex < 1 then self.selectedIndex = count end
-    elseif playdate.buttonJustPressed(playdate.kButtonDown) then
-        self.selectedIndex = self.selectedIndex + 1
-        if self.selectedIndex > count then self.selectedIndex = 1 end
-    end
-
-    -- Crank scrolling
-    local change = playdate.getCrankChange()
-    if math.abs(change) > 10 then
-        self.crankAccumulator = self.crankAccumulator + change
-        if self.crankAccumulator > 25 then
-            self.selectedIndex = self.selectedIndex + 1
-            if self.selectedIndex > count then self.selectedIndex = 1 end
-            self.crankAccumulator = 0
-        elseif self.crankAccumulator < -25 then
-            self.selectedIndex = self.selectedIndex - 1
-            if self.selectedIndex < 1 then self.selectedIndex = count end
-            self.crankAccumulator = 0
-        end
-    end
-
-    -- Dial connection on A button
     if playdate.buttonJustPressed(playdate.kButtonA) then
-        local entry = self.entries[self.selectedIndex]
-        if entry and onDial then
-            self:hide()
-            onDial(entry.host, entry.port, entry.name, entry.mode)
-        end
-    end
-
-    -- Close on B button
-    if playdate.buttonJustPressed(playdate.kButtonB) then
-        self:hide()
+        local entry = self.entries[self.selected]
+        if entry.manual then onManual() else onDial(entry) end
+    elseif playdate.buttonJustPressed(playdate.kButtonB) then
+        onBack()
     end
 end
 
-function DirectoryUI:draw()
+function DirectoryUI:draw(canGoBack)
     if not self.visible then return end
 
-    local boxX = 20
-    local boxY = 25
-    local boxW = 360
-    local boxH = 190
+    gfx.setColor(gfx.kColorWhite)
+    gfx.fillRect(0, 0, 400, 240)
+    gfx.setColor(gfx.kColorBlack)
+    gfx.fillRect(0, 0, 400, 30)
+    gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
+    self.titleFont:drawText("Directory", 12, 7)
+    gfx.setImageDrawMode(gfx.kDrawModeCopy)
 
-    -- Background frame
-    graphics.setColor(graphics.kColorWhite)
-    graphics.fillRect(boxX, boxY, boxW, boxH)
-    graphics.setColor(graphics.kColorBlack)
-    graphics.drawRect(boxX, boxY, boxW, boxH)
-    graphics.drawRect(boxX + 2, boxY + 2, boxW - 4, boxH - 4)
-
-    -- Header Title
-    graphics.drawTextAligned("* DIRECTORY *", boxX + boxW / 2, boxY + 8, kTextAlignment.center)
-    graphics.drawLine(boxX + 10, boxY + 26, boxX + boxW - 10, boxY + 26)
-
-    local visibleRows = 5
-    local startY = boxY + 32
-    local rowHeight = 26
-
-    -- Adjust scroll offset to keep selectedIndex in view
-    if self.selectedIndex <= self.scrollOffset then
-        self.scrollOffset = self.selectedIndex - 1
-    elseif self.selectedIndex > self.scrollOffset + visibleRows then
-        self.scrollOffset = self.selectedIndex - visibleRows
+    if self.selected <= self.scroll then
+        self.scroll = self.selected - 1
+    elseif self.selected > self.scroll + VISIBLE_ROWS then
+        self.scroll = self.selected - VISIBLE_ROWS
     end
 
-    for i = 1, visibleRows do
-        local idx = self.scrollOffset + i
-        if idx <= #self.entries then
-            local entry = self.entries[idx]
-            local py = startY + (i - 1) * rowHeight
-            local hostText = entry.host .. ":" .. tostring(entry.port)
-            local hostW = graphics.getTextSize(hostText)
-            local availableNameW = (boxX + boxW - 16) - (boxX + 16) - hostW - 10
-            local nameText = self:truncateToWidth(entry.name, availableNameW)
-
-            if idx == self.selectedIndex then
-                -- Highlight row
-                graphics.setColor(graphics.kColorBlack)
-                graphics.fillRect(boxX + 8, py, boxW - 16, rowHeight - 2)
-                graphics.setImageDrawMode(graphics.kDrawModeFillWhite)
-
-                graphics.drawText("> " .. nameText, boxX + 12, py + 3)
-                graphics.drawTextAligned(hostText, boxX + boxW - 16, py + 3, kTextAlignment.right)
-                graphics.setImageDrawMode(graphics.kDrawModeCopy)
-            else
-                graphics.drawText(nameText, boxX + 16, py + 3)
-                graphics.drawTextAligned(hostText, boxX + boxW - 16, py + 3, kTextAlignment.right)
-            end
+    for i = 1, math.min(VISIBLE_ROWS, #self.entries - self.scroll) do
+        local index = self.scroll + i
+        local entry = self.entries[index]
+        local y = LIST_Y + (i - 1) * ROW_H
+        if index == self.selected then
+            gfx.setColor(gfx.kColorBlack)
+            gfx.fillRoundRect(6, y, 388, ROW_H - 2, 4)
+            gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
         end
+        -- The address gets the room it needs, and the name has the rest.
+        local address = entry.host and (entry.host .. ":" .. entry.port) or ""
+        local addressW = math.min(self.font:getTextWidth(address) + 2, 240)
+        gfx.setFont(self.titleFont)
+        gfx.drawTextInRect(entry.name, 14, y + 4, 364 - addressW, 22, nil, "...")
+        gfx.setFont(self.font)
+        gfx.drawTextInRect(address, 386 - addressW, y + 4, addressW, 22, nil, "...", kTextAlignment.right)
+        gfx.setImageDrawMode(gfx.kDrawModeCopy)
     end
 
-    -- Footer Help Text
-    graphics.drawLine(boxX + 10, boxY + boxH - 24, boxX + boxW - 10, boxY + boxH - 24)
-    graphics.drawTextAligned("(A: Dial | B: Close | Up/Down/Crank: Scroll)", boxX + boxW / 2, boxY + boxH - 20, kTextAlignment.center)
+    gfx.setColor(gfx.kColorBlack)
+    gfx.drawLine(12, 211, 388, 211)
+    self.font:drawText(canGoBack and "A: call    B: back to terminal" or "A: call    Crank or D-pad: choose", 14, 216)
 end

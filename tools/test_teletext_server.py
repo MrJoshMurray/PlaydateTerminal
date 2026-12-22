@@ -8,7 +8,7 @@ import socket
 import time
 
 def build_teletext_sample_page():
-    # 40 columns x 25 rows
+    # 40 columns x 24 rows
     # Teletext control codes:
     # 0x01..0x07: Alpha Colors (Red, Green, Yellow, Blue, Magenta, Cyan, White)
     # 0x11..0x17: Mosaic Colors
@@ -46,14 +46,19 @@ def build_teletext_sample_page():
 
     lines.append("")
     lines.append(chr(0x05) + "SYSTEM STATUS")
-    lines.append(" Mode: Teletext (Mode 7 / 40x25)")
+    lines.append(" Mode: Teletext (Viewdata 40x24)")
     lines.append(" Display: 400x240 Monochrome Grid")
 
     lines.append("")
     lines.append(chr(0x14) + chr(0x1D) + " " + chr(0x23) * 36 + chr(0x1C))
     lines.append(chr(0x01) + "Press '1'-'4' for pages, 'q' to quit.")
 
-    return "\r\n".join(lines) + "\r\n> "
+    # Viewdata sends attributes as ESC plus a letter, not as bare control codes.
+    def encode(line):
+        text = "".join("\x1b" + chr(ord(c) + 0x40) if ord(c) < 0x20 else c for c in line)
+        return text if len(line) == 40 else text + "\r\n" # full rows wrap by themselves
+
+    return "".join(encode(line) for line in lines) + "> \x11"
 
 def main():
     port = 2324

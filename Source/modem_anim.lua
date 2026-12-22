@@ -1,185 +1,285 @@
--- Source/modem_anim.lua
--- Animated "Modem-kun" dialling screen shown while a connection is being made.
---
--- The style is intentionally playful: a small instruction-box panel with a
--- cartoon modem and a faux manual callout, like a toy assembly guide.
+-- Modem-kun (モデムくん), who places your calls. He sings the dial tones while
+-- dialling, cheers when the call connects and gets upset when it doesn't.
 
-local graphics = playdate.graphics
+local gfx <const> = playdate.graphics
 
 ModemMascot = {}
 ModemMascot.__index = ModemMascot
 
+local CX <const> = 103 -- centre of the character
+local W <const>, H <const> = 116, 84
+
+local LINES = {
+    asking = { "いいですか?", "Asking" },
+    connecting = { "ピポパポ...", "Dialling" },
+    connected = { "つながった!", "Connected!" },
+    closed = { "またね!", "Call ended" },
+    failed = { "ごめんね...", "Could not connect" },
+}
+
 function ModemMascot.new()
     local self = setmetatable({}, ModemMascot)
-    self.animFrame = 1
-    self.timer = 0
-    self.dots = ""
-    self.dotTimer = 0
+    -- The extended font has kana; the ordinary one doesn't.
+    self.font = gfx.font.new("/System/Fonts/Roobert-11-Medium-extended") or gfx.getSystemFont()
+    self.bigFont = gfx.font.new("/System/Fonts/Roobert-20-Medium-extended") or self.font
+    self.frame = 0
     return self
 end
 
-function ModemMascot:update()
-    self.timer = self.timer + 1
-    if self.timer >= 8 then
-        self.animFrame = (self.animFrame % 4) + 1
-        self.timer = 0
-    end
+local function ink() gfx.setColor(gfx.kColorBlack) end
+local function paper() gfx.setColor(gfx.kColorWhite) end
+local function tone(alpha)
+    ink()
+    gfx.setDitherPattern(alpha, gfx.image.kDitherTypeBayer4x4)
+end
 
-    self.dotTimer = self.dotTimer + 1
-    if self.dotTimer >= 15 then
-        local numDots = (#self.dots % 3) + 1
-        self.dots = string.rep(".", numDots)
-        self.dotTimer = 0
+-- Outlined stubby limb with a round end.
+local function limb(x1, y1, x2, y2)
+    gfx.setLineCapStyle(gfx.kLineCapStyleRound)
+    ink()
+    gfx.setLineWidth(15)
+    gfx.drawLine(x1, y1, x2, y2)
+    paper()
+    gfx.setLineWidth(9)
+    gfx.drawLine(x1, y1, x2, y2)
+    gfx.setLineWidth(1)
+    gfx.setLineCapStyle(gfx.kLineCapStyleButt)
+end
+
+local function heart(x, y, r)
+    gfx.fillCircleAtPoint(x - r * 0.5, y, r * 0.6)
+    gfx.fillCircleAtPoint(x + r * 0.5, y, r * 0.6)
+    gfx.fillTriangle(x - r * 1.05, y + r * 0.25, x + r * 1.05, y + r * 0.25, x, y + r * 1.4)
+end
+
+local function sparkle(x, y, r)
+    local s = r * 0.25
+    gfx.fillPolygon(x, y - r, x + s, y - s, x + r, y, x + s, y + s, x, y + r, x - s, y + s, x - r, y, x - s, y - s)
+end
+
+local function note(x, y)
+    gfx.fillEllipseInRect(x, y + 11, 8, 6)
+    gfx.fillRect(x + 6, y, 2, 14)
+    gfx.fillTriangle(x + 7, y, x + 13, y + 6, x + 7, y + 5)
+end
+
+function ModemMascot:drawEyes(mood, y)
+    for side = -1, 1, 2 do
+        local x = CX + side * 24
+        ink()
+        if mood == "happy" then -- ^ ^
+            gfx.setLineWidth(3)
+            gfx.drawArc(x, y + 5, 9, 285, 435)
+        elseif mood == "sad" then -- > <
+            gfx.setLineWidth(3)
+            gfx.drawLine(x + side * 7, y - 7, x - side * 6, y)
+            gfx.drawLine(x - side * 6, y, x + side * 7, y + 7)
+        elseif self.frame % 90 < 4 then -- blink
+            gfx.setLineWidth(3)
+            gfx.drawLine(x - 7, y + 2, x + 7, y + 2)
+        else
+            gfx.fillEllipseInRect(x - 8, y - 11, 16, 22)
+            paper()
+            gfx.fillEllipseInRect(x - 5, y - 8, 7, 8)
+            gfx.fillCircleAtPoint(x + 3, y + 5, 2)
+        end
+        gfx.setLineWidth(1)
+        tone(0.5)
+        gfx.fillEllipseInRect(CX + side * 42 - 8, y + 8, 16, 9)
     end
 end
 
--- Draws a tiny 4-point sparkle/star at (cx, cy) with the given arm length.
-function ModemMascot:drawStar(cx, cy, r)
-    graphics.drawLine(cx - r, cy, cx + r, cy)
-    graphics.drawLine(cx, cy - r, cx, cy + r)
-    graphics.drawLine(cx - r / 2, cy - r / 2, cx + r / 2, cy + r / 2)
-    graphics.drawLine(cx - r / 2, cy + r / 2, cx + r / 2, cy - r / 2)
+function ModemMascot:drawMouth(mood, y)
+    ink()
+    if mood == "sad" then
+        gfx.setLineWidth(2)
+        gfx.drawArc(CX, y + 9, 6, 300, 420)
+    elseif mood == "happy" or (self.frame // 5) % 2 == 0 then -- singing or cheering
+        local h = mood == "happy" and 13 or 9
+        gfx.fillRoundRect(CX - 7, y, 14, h, 6)
+        gfx.fillRect(CX - 7, y, 14, 4)
+        paper()
+        gfx.fillEllipseInRect(CX - 4, y + h - 5, 8, 4)
+    else -- a little cat mouth
+        gfx.setLineWidth(2)
+        gfx.drawArc(CX - 4, y + 1, 4, 90, 270)
+        gfx.drawArc(CX + 4, y + 1, 4, 90, 270)
+    end
+    gfx.setLineWidth(1)
 end
 
--- Shortens text with an ellipsis so it never spills out of a fixed-width box.
-function ModemMascot:truncateToWidth(text, maxWidth)
-    if graphics.getTextSize(text) <= maxWidth then
-        return text
+-- An old-fashioned telephone receiver, balanced on his head.
+function ModemMascot:drawHandset(left, right, top)
+    ink()
+    gfx.setLineWidth(15)
+    gfx.drawArc(CX, top + 126, 146, 338, 382) -- the gently curved handle
+    gfx.setLineWidth(1)
+    for _, x in ipairs({ left + 8, right - 8 }) do
+        ink()
+        gfx.fillCircleAtPoint(x, top - 10, 11) -- shoulder
+        gfx.fillPolygon(x - 11, top - 10, x + 11, top - 10, x + 16, top + 5, x - 16, top + 5)
+        paper()
+        gfx.fillRect(x - 18, top + 5, 36, 10)
+        ink()
+        gfx.fillRoundRect(x - 18, top + 6, 36, 9, 4) -- the screw-on cap
     end
-
-    local truncated = text
-    while #truncated > 1 and graphics.getTextSize(truncated .. "...") > maxWidth do
-        truncated = truncated:sub(1, #truncated - 1)
-    end
-    return truncated .. "..."
+    paper()
+    gfx.setLineWidth(2)
+    gfx.drawArc(CX, top + 126, 149, 344, 356) -- shine
+    gfx.setLineWidth(1)
 end
 
-function ModemMascot:draw(x, y, targetHost, targetPort)
-    self:update()
-
-    local width = 360
-    local height = 180
-
-    -- Frame background (Tamiya style instruction box)
-    graphics.setColor(graphics.kColorWhite)
-    graphics.fillRect(x, y, width, height)
-    graphics.setColor(graphics.kColorBlack)
-    graphics.drawRect(x, y, width, height)
-    graphics.drawRect(x + 3, y + 3, width - 6, height - 6)
-
-    -- Header banner
-    graphics.fillRect(x + 3, y + 3, width - 6, 22)
-    graphics.setImageDrawMode(graphics.kDrawModeFillWhite)
-    graphics.drawTextAligned("* モデムくん DIALING PROCEDURE *", x + width / 2, y + 6, kTextAlignment.center)
-    graphics.setImageDrawMode(graphics.kDrawModeCopy)
-
-    -- Draw Tamiya Mascot Character ("Modem-kun"), kawaii chibi style
-    local mx = x + 20
-    local my = y + 40
-    local bounce = (self.animFrame == 2 or self.animFrame == 4) and 2 or 0
-
-    -- Body bounds, sized generously so the tummy text has room to breathe
-    local bodyX = mx + 10
-    local bodyY = my + 30 + bounce
-    local bodyW = 100
-    local bodyH = 80
-    local bodyCX = bodyX + bodyW / 2
-
-    -- Rounded body (soft, plush look instead of a sharp box)
-    graphics.setColor(graphics.kColorWhite)
-    graphics.fillRoundRect(bodyX, bodyY, bodyW, bodyH, 18)
-    graphics.setColor(graphics.kColorBlack)
-    graphics.drawRoundRect(bodyX, bodyY, bodyW, bodyH, 18)
-
-    -- Stubby little arms
-    graphics.fillCircleAtPoint(bodyX - 4, bodyY + 36, 7)
-    graphics.fillCircleAtPoint(bodyX + bodyW + 4, bodyY + 36, 7)
-    graphics.drawCircleAtPoint(bodyX - 4, bodyY + 36, 7)
-    graphics.drawCircleAtPoint(bodyX + bodyW + 4, bodyY + 36, 7)
-
-    -- Little stub feet
-    graphics.fillCircleAtPoint(bodyX + 24, bodyY + bodyH + 4, 7)
-    graphics.fillCircleAtPoint(bodyX + bodyW - 24, bodyY + bodyH + 4, 7)
-    graphics.drawCircleAtPoint(bodyX + 24, bodyY + bodyH + 4, 7)
-    graphics.drawCircleAtPoint(bodyX + bodyW - 24, bodyY + bodyH + 4, 7)
-
-    -- Antenna topped with a twinkling star
-    graphics.drawLine(bodyCX, bodyY, bodyCX, bodyY - 18)
-    if self.animFrame == 1 or self.animFrame == 3 then
-        graphics.drawCircleAtPoint(bodyCX, bodyY - 20, 7)
-        graphics.drawCircleAtPoint(bodyCX, bodyY - 20, 12)
-    elseif self.animFrame == 2 then
-        graphics.drawCircleAtPoint(bodyCX, bodyY - 20, 16)
+-- Curly cord, hanging from the receiver down to the floor behind him.
+function ModemMascot:drawCord(left, top)
+    ink()
+    gfx.setLineWidth(2)
+    local x1, y1, x2, y2 = left - 8, top + 14, 16, 186
+    for i = 0, 11 do
+        local t = i / 11
+        local x = x1 + (x2 - x1) * t - math.sin(t * math.pi) * 10
+        gfx.drawEllipseInRect(x - 6, y1 + (y2 - y1) * t - 5, 12, 10)
     end
-    self:drawStar(bodyCX, bodyY - 22, 4)
+    gfx.setLineWidth(1)
+end
 
-    -- Big kawaii dot eyes with sparkle highlight
-    local eyeY = bodyY + 22
-    if self.animFrame == 3 then
-        -- Blink
-        graphics.drawLine(bodyCX - 20, eyeY, bodyCX - 12, eyeY)
-        graphics.drawLine(bodyCX + 12, eyeY, bodyCX + 20, eyeY)
+function ModemMascot:drawCharacter(mood)
+    local f = self.frame
+    local bounce = 0
+    if mood == "happy" then
+        bounce = -math.floor(math.abs(math.sin(f * 0.25)) * 10)
+    elseif mood == "busy" then
+        bounce = (f // 8) % 2 * 2
+    end
+    local top = 88 + bounce
+    local left, right, bottom = CX - W // 2, CX + W // 2, top + H
+
+    -- Shadow, which shrinks as he jumps
+    tone(0.5)
+    gfx.fillEllipseInRect(CX - 48 - bounce, 184, 96 + bounce * 2, 10)
+
+    self:drawCord(left, top)
+
+    -- Feet
+    for side = -1, 1, 2 do
+        ink()
+        gfx.fillEllipseInRect(CX + side * 26 - 15, bottom - 7, 30, 18)
+        paper()
+        gfx.fillEllipseInRect(CX + side * 26 - 12, bottom - 4, 24, 12)
+    end
+
+    -- Arms
+    if mood == "happy" then
+        limb(left + 6, top + 50, left - 13, top + 28)
+        limb(right - 6, top + 50, right + 13, top + 28)
+    elseif mood == "sad" then
+        limb(left + 4, top + 54, left - 7, top + 70)
+        limb(right - 4, top + 54, right + 7, top + 70)
     else
-        graphics.fillCircleAtPoint(bodyCX - 16, eyeY, 5)
-        graphics.fillCircleAtPoint(bodyCX + 16, eyeY, 5)
-        graphics.setColor(graphics.kColorWhite)
-        graphics.fillCircleAtPoint(bodyCX - 15, eyeY - 2, 1)
-        graphics.fillCircleAtPoint(bodyCX + 17, eyeY - 2, 1)
-        graphics.setColor(graphics.kColorBlack)
+        local wave = math.sin(f * 0.35) * 5
+        limb(left + 4, top + 54, left - 10, top + 62)
+        limb(right - 6, top + 52, right + 12, math.floor(top + 34 + wave))
     end
 
-    -- Rosy blush cheeks
-    graphics.drawCircleAtPoint(bodyCX - 25, eyeY + 10, 3)
-    graphics.drawCircleAtPoint(bodyCX + 25, eyeY + 10, 3)
+    -- Body
+    paper()
+    gfx.fillRoundRect(left, top, W, H, 28)
+    ink()
+    gfx.setLineWidth(3)
+    gfx.drawRoundRect(left, top, W, H, 28)
 
-    -- Tiny smiling mouth
-    graphics.drawArc(bodyCX, eyeY + 10, 5, 20, 160)
+    self:drawHandset(left, right, top)
 
-    -- LED Indicator Lights (TX/RX Blinking) on the tummy
-    local txOn = (self.animFrame == 1 or self.animFrame == 2)
-    local rxOn = (self.animFrame == 2 or self.animFrame == 4)
+    self:drawEyes(mood, top + 32)
+    self:drawMouth(mood, top + 41)
 
-    local ledY = bodyY + bodyH - 22
-    graphics.drawText("TX", bodyX + 12, ledY)
-    if txOn then
-        graphics.fillCircleAtPoint(bodyX + 34, ledY + 6, 3)
+    -- Modem lights across his tummy
+    ink()
+    gfx.fillRoundRect(CX - 32, top + 61, 64, 14, 7)
+    paper()
+    for i = 0, 4 do
+        local on
+        if mood == "happy" then on = true
+        elseif mood == "sad" then on = i == 0
+        else on = (f // 4 + i * 3) % 5 < 2 end
+        local x = CX - 22 + i * 11
+        if on then gfx.fillCircleAtPoint(x, top + 68, 4)
+        else gfx.drawCircleAtPoint(x, top + 68, 3) end
+    end
+
+    -- What's in the air around him
+    ink()
+    if mood == "happy" then
+        local pulse = (f // 6) % 2
+        heart(18, 62 - pulse * 2, 8 + pulse)
+        heart(182, 74 + pulse * 2, 6 + pulse)
+        sparkle(186, 152, 6 + pulse * 3)
+        sparkle(186, 46, 9 - pulse * 3)
+    elseif mood == "sad" then
+        local drip = (f // 3) % 12
+        gfx.fillCircleAtPoint(182, 78 + drip, 5)
+        gfx.fillTriangle(177, 77 + drip, 187, 77 + drip, 182, 66 + drip)
     else
-        graphics.drawCircleAtPoint(bodyX + 34, ledY + 6, 3)
+        local drift = (f // 2) % 24
+        note(12, 74 - drift)
+        note(176, 66 - (drift + 12) % 24)
     end
+end
 
-    graphics.drawText("RX", bodyX + 54, ledY)
-    if rxOn then
-        graphics.fillCircleAtPoint(bodyX + 76, ledY + 6, 3)
+-- Shortens text with an ellipsis so that it fits the speech bubble.
+function ModemMascot:fit(text, maxWidth)
+    if self.font:getTextWidth(text) <= maxWidth then return text end
+    while #text > 1 and self.font:getTextWidth(text .. "...") > maxWidth do text = text:sub(1, -2) end
+    return text .. "..."
+end
+
+function ModemMascot:draw(host, port, state, errorText)
+    self.frame += 1
+    local mood = "busy"
+    if state == "connected" then mood = "happy" elseif state == "failed" then mood = "sad" end
+    local lines = LINES[state] or LINES.connecting
+
+    paper()
+    gfx.fillRect(0, 0, 400, 240)
+    ink()
+    gfx.fillRect(0, 0, 400, 28)
+    gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
+    self.font:drawText("モデムくん", 12, 6)
+    self.font:drawTextAligned("MODEM-KUN", 388, 6, kTextAlignment.right)
+    gfx.setImageDrawMode(gfx.kDrawModeCopy)
+
+    self:drawCharacter(mood)
+
+    -- Speech bubble
+    local bx, by, bw, bh = 210, 48, 178, 122
+    ink()
+    gfx.setLineWidth(2)
+    gfx.drawRoundRect(bx, by, bw, bh, 14)
+    paper()
+    gfx.fillTriangle(bx + 2, by + 62, bx + 2, by + 80, bx - 14, by + 76)
+    ink()
+    gfx.drawLine(bx + 1, by + 62, bx - 14, by + 76)
+    gfx.drawLine(bx - 14, by + 76, bx + 1, by + 80)
+    gfx.setLineWidth(1)
+
+    self.bigFont:drawTextAligned(lines[1], bx + bw // 2, by + 11, kTextAlignment.center)
+    tone(0.5)
+    gfx.fillRect(bx + 12, by + 42, bw - 24, 2)
+    ink()
+    local status = state == "failed" and errorText ~= "" and errorText or lines[2]
+    if mood == "busy" and state ~= "closed" then status = status .. string.rep(".", self.frame // 12 % 4) end
+    if state == "failed" then -- reasons can need two lines
+        gfx.setFont(self.font)
+        gfx.drawTextInRect(status, bx + 12, by + 50, bw - 24, 46)
+        self.font:drawText(self:fit(host, bw - 24), bx + 12, by + 94)
     else
-        graphics.drawCircleAtPoint(bodyX + 76, ledY + 6, 3)
+        self.font:drawText(self:fit(status, bw - 24), bx + 12, by + 50)
+        self.font:drawText(self:fit(host, bw - 24), bx + 12, by + 72)
+        self.font:drawText("Port " .. port, bx + 12, by + 94)
     end
 
-    -- Speech Bubble / Manual Callout Box
-    local bx = x + 130
-    local by = y + 38
-    local bw = 210
-    local bh = 95
-
-    graphics.setColor(graphics.kColorWhite)
-    graphics.fillRect(bx, by, bw, bh)
-    graphics.setColor(graphics.kColorBlack)
-    graphics.drawRect(bx, by, bw, bh)
-
-    -- Tail pointing to Modem-kun
-    graphics.fillTriangle(bx, by + 30, bx, by + 45, bx - 10, by + 38)
-
-    -- Japanese Tamiya Model Manual Style Assembly Callouts
-    graphics.drawText("[STEP 1: CONNECTING]", bx + 8, by + 6)
-    graphics.drawLine(bx + 8, by + 22, bx + bw - 8, by + 22)
-
-    -- Host is shown on its own line (and truncated) so long names can't spill out
-    local hostText = self:truncateToWidth(tostring(targetHost), bw - 24)
-    graphics.drawText("Target:", bx + 8, by + 28)
-    graphics.drawText(hostText, bx + 16, by + 42)
-    graphics.drawText("Port  : " .. tostring(targetPort), bx + 8, by + 58)
-    graphics.drawText("Status: Dialing" .. self.dots, bx + 8, by + 76)
-
-    -- Bottom Manual Diagram Line & Footer
-    graphics.drawLine(x + 10, y + height - 28, x + width - 10, y + height - 28)
-    graphics.drawTextAligned("ツウシン チウー... (B: Cancel Connection)", x + width / 2, y + height - 22, kTextAlignment.center)
+    gfx.drawLine(12, 211, 388, 211)
+    local help = "B: cancel"
+    if state == "failed" then help = "A: redial    B: directory"
+    elseif state == "connected" then help = "A: continue    B: hang up" end
+    self.font:drawText(help, 14, 216)
 end

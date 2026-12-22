@@ -66,10 +66,22 @@ void telnet_set_size(TelnetContext* ctx, uint16_t cols, uint16_t rows) {
 void telnet_reset(TelnetContext* ctx) {
     ctx->state = TELNET_STATE_DATA;
     ctx->sb_len = 0;
+    ctx->line_len = ctx->check_echo = 0;
+    ctx->sent_line = ctx->host_echoes = false;
     memset(ctx->local_on, 0, sizeof(ctx->local_on));
     memset(ctx->remote_on, 0, sizeof(ctx->remote_on));
     memset(ctx->refused_local, 0, sizeof(ctx->refused_local));
     memset(ctx->refused_remote, 0, sizeof(ctx->refused_remote));
+}
+
+static void deliver(TelnetContext* ctx, const char* data, size_t len) {
+    if (ctx->check_echo) {
+        size_t n = ctx->check_echo;
+        // One letter could be a coincidence; a whole line coming back isn't.
+        if (n > 1 && len >= n && memcmp(data, ctx->line, n) == 0) ctx->host_echoes = true;
+        ctx->check_echo = 0;
+    }
+    if (ctx->on_data) ctx->on_data(data, len, ctx->user_data);
 }
 
 static void handle_opt_do(TelnetContext* ctx, uint8_t opt) {
@@ -115,15 +127,15 @@ void telnet_process_bytes(TelnetContext* ctx, const uint8_t* bytes, size_t len) 
         switch (ctx->state) {
             case TELNET_STATE_DATA:
                 if (b == TELNET_IAC) {
-                    if (data_len > 0 && ctx->on_data) {
-                        ctx->on_data(data_buf, data_len, ctx->user_data);
+                    if (data_len > 0) {
+                        deliver(ctx, data_buf, data_len);
                         data_len = 0;
                     }
                     ctx->state = TELNET_STATE_IAC;
                 } else {
                     data_buf[data_len++] = (char)b;
                     if (data_len >= sizeof(data_buf)) {
-                        if (ctx->on_data) ctx->on_data(data_buf, data_len, ctx->user_data);
+                        deliver(ctx, data_buf, data_len);
                         data_len = 0;
                     }
                 }
@@ -206,9 +218,7 @@ void telnet_process_bytes(TelnetContext* ctx, const uint8_t* bytes, size_t len) 
         }
     }
 
-    if (data_len > 0 && ctx->on_data) {
-        ctx->on_data(data_buf, data_len, ctx->user_data);
-    }
+    if (data_len > 0) deliver(ctx, data_buf, data_len);
 }
 
 void telnet_send_user_text(TelnetContext* ctx, const char* text, size_t len) {
@@ -239,6 +249,51 @@ void telnet_send_user_text(TelnetContext* ctx, const char* text, size_t len) {
         }
         if (idx > 0) {
             ctx->on_send(stack_buf, idx, ctx->user_data);
+        }
+    }
+}
+
+// A host that echoes says so. If it hasn't, it wants whole lines, shown and
+// edited at this end. Once it has had one, echo being turned on only means that
+// a password is being asked for, so carry on with lines but don't show them.
+bool telnet_line_mode(const TelnetContext* ctx) {
+    if (ctx->host_echoes) return false;
+    return ctx->sent_line || !get_bit(ctx->remote_on, TELNET_OPT_ECHO);
+}
+
+static void show(TelnetContext* ctx, const char* text, size_t len) {
+    if (!get_bit(ctx->remote_on, TELNET_OPT_ECHO) && ctx->on_data) ctx->on_data(text, len, ctx->user_data);
+}
+
+void telnet_type(TelnetContext* ctx, const char* text, size_t len) {
+    if (!telnet_line_mode(ctx)) {
+        telnet_send_user_text(ctx, text, len);
+        return;
+    }
+    if (len && text[0] == 0x1B) return; // Esc and cursor keys mean nothing here
+    for (size_t i = 0; i < len; i++) {
+        char c = text[i];
+        if (ctx->check_echo) { // starting a new line
+            ctx->check_echo = 0;
+            ctx->line_len = 0;
+        }
+        if (c == '\r') {
+            size_t n = ctx->line_len;
+            telnet_send_user_text(ctx, ctx->line, n);
+            telnet_send_user_text(ctx, "\r\n", 2);
+            show(ctx, "\r\n", 2);
+            ctx->sent_line = true;
+            ctx->line_len = 0;
+            ctx->check_echo = n;
+        } else if (c == '\b') {
+            if (ctx->line_len == 0) continue;
+            ctx->line_len--;
+            show(ctx, "\b \b", 3);
+        } else if ((uint8_t)c < 0x20) {
+            telnet_send_user_text(ctx, &c, 1); // Ctrl-C and friends go at once
+        } else if (ctx->line_len < sizeof(ctx->line)) {
+            ctx->line[ctx->line_len++] = c;
+            show(ctx, &c, 1);
         }
     }
 }

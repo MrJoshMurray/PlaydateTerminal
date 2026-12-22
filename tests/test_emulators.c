@@ -1,3 +1,4 @@
+#include "telnet.h"
 // Runs on the Mac: see tests/run.sh
 #include "vt100.h"
 #include "teletext.h"
@@ -40,7 +41,39 @@ static void tt(const char* s) {
     teletext_write(&t, s, strlen(s));
 }
 
+static char shown[256], sent[256];
+static void on_shown(const char* d, size_t n, void* u) { (void)u; strncat(shown, d, n); }
+static void on_sent(const char* d, size_t n, void* u) { (void)u; strncat(sent, d, n); }
+static bool typed(TelnetContext* c, const char* keys, const char* want_shown, const char* want_sent) {
+    shown[0] = sent[0] = 0;
+    for (; *keys; keys++) telnet_type(c, keys, 1);
+    return !strcmp(shown, want_shown) && !strcmp(sent, want_sent);
+}
+static void from_host(TelnetContext* c, const char* d) { telnet_process_bytes(c, (const uint8_t*)d, strlen(d)); }
+
+static void test_typing(void) {
+    static TelnetContext c;
+    telnet_init(&c, 80, 24, on_shown, on_sent, NULL);
+    check("line mode shows and edits typing", typed(&c, "\bg4x\babc", "g4x\b \babc", ""));
+    check("Enter sends the line", typed(&c, "\r", "\r\n", "g4abc\r\n"));
+    shown[0] = sent[0] = 0;
+    telnet_type(&c, "\x1b[A", 3);
+    check("cursor keys are not sent in line mode", !shown[0] && !sent[0]);
+    from_host(&c, "Password: \xff\xfb\x01");
+    check("passwords are hidden", typed(&c, "secrex\bt\r", "", "secret\r\n"));
+    from_host(&c, "\xff\xfc\x01");
+    check("and typing shows again afterwards", typed(&c, "hi", "hi", ""));
+    telnet_reset(&c);
+    from_host(&c, "\xff\xfb\x01");
+    check("hosts that echo get each key", typed(&c, "a\b\r", "", "a\b\r"));
+    telnet_reset(&c);
+    typed(&c, "hello\r", "", "");
+    from_host(&c, "hello\r\n");
+    check("a host that echoes unannounced is noticed", typed(&c, "x\r", "", "x\r"));
+}
+
 int main(void) {
+    test_typing();
     vt("charset select is swallowed", "\x1b(BHello", "Hello", "", "", "");
     vt("OSC title is swallowed", "\x1b]0;title\x07Hello", "Hello", "", "", "");
     vt("OSC ended by ST", "\x1b]0;title\x1b\\Hello", "Hello", "", "", "");

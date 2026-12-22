@@ -26,6 +26,9 @@ This project is designed to behave like a small, portable terminal emulator: it 
 On Playdate's keyboard, letters are sent as you type them, OK sends Enter and Cancel just
 closes it. Viewdata services open a number pad first; its ABC key opens the keyboard.
 
+Some services (DX clusters, for example) don't echo what you type. For those the line is shown
+and edited on the Playdate, and sent when you press OK.
+
 Calls start with a short burst of touch tones. Each service has its own tune, made from its
 address. The volume buttons on the Playdate control it.
 
@@ -48,9 +51,16 @@ The system menu has Directory, Hang up and View (80 col, 50 col, Viewdata).
 
 ## Directory setup
 
+### On the Playdate
+Highlight a service and press **Right** to change its name, address, view or position, or to
+delete it. **Add a service...** is at the end of the list. Changes are saved straight away, in
+`my-directory.json` in the game's Data folder, which from then on is used in place of the files
+below. **Restore the original list...** deletes it again.
+
+### From a computer
 You can place your host list in the `Source` directory before packaging, or keep it in your Playdate data folder. The project supports two formats.
 
-### 1. JSON format
+#### 1. JSON format
 Use `Source/directory.json` or `Source/hosts.json`.
 
 ```json
@@ -62,7 +72,7 @@ Use `Source/directory.json` or `Source/hosts.json`.
 ]
 ```
 
-### 2. Plain text format
+#### 2. Plain text format
 Use `Source/hosts.txt` or `Source/directory.txt`.
 
 ```text
@@ -74,7 +84,9 @@ Local VT100 Test Server, 127.0.0.1, 2323
 Local Teletext Server, 127.0.0.1, 2324
 ```
 
-Add `"mode": "teletext"` (or a fourth column in the text format) for Viewdata services.
+Add `"mode": "teletext"` (or a fourth column in the text format) for Viewdata services, or
+`"mode": "50"` for 50 columns. Anything else opens in 80 columns. Changing View in the system
+menu lasts for the current call.
 
 The app starts in the directory. Choose with the D-pad or crank and press **A**, or pick
 **Dial an address...** to type `host:port`.

@@ -20,6 +20,7 @@ typedef enum {
 void net_init(PlaydateAPI* pd);
 void net_connect(const char* host, int port);
 void net_close(void);
+void net_shutdown(void);
 NetState net_state(void);
 const char* net_error(void);
 int net_recv(char* buffer, size_t max); // never blocks; 0 if nothing is waiting

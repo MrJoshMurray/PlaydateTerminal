@@ -9,6 +9,7 @@ import "CoreLibs/crank"
 import "keyboard"
 import "directory"
 import "modem_anim"
+import "dtmf"
 
 local gfx <const> = playdate.graphics
 
@@ -27,6 +28,7 @@ local LABEL_FOR_VIEW = { ["80"] = "80 col", ["50"] = "50 col", ["viewdata"] = "V
 local keyboardUI = VirtualKeyboard.new()
 local directoryUI = DirectoryUI.new()
 local modem = ModemMascot.new()
+local dialTones = DialTones.new()
 local toastFont = gfx.font.new("/System/Fonts/Roobert-11-Medium") or gfx.getSystemFont()
 
 local settings = playdate.datastore.read("settings") or {}
@@ -36,6 +38,7 @@ local view = settings.textView
 local viewMenuItem = nil
 local target = nil        -- the entry last called
 local dialling = false    -- the dialling screen is up
+local tonesDue = false    -- waiting for permission before dialling aloud
 local dialStart = 0
 local connectedAt = 0
 local lastState = "idle"
@@ -115,11 +118,13 @@ local function dial(entry)
     dialling = true
     dialStart = playdate.getCurrentTimeMilliseconds()
     lastState = "idle"
+    tonesDue = true
     term_connect(entry.host, entry.port)
 end
 
 local function hangUp()
     term_hangUp()
+    dialTones:stop()
     dialling = false
     lastState = "idle"
     hideKeyboards()
@@ -182,13 +187,23 @@ end
 
 local function updateDialling(state, now)
     local a = playdate.buttonJustPressed(playdate.kButtonA)
+    if tonesDue and state ~= "asking" then
+        tonesDue = false
+        if state ~= "failed" then dialTones:start(target.host, target.port) end
+    end
+    if state == "failed" then dialTones:stop() end
+    dialTones:update()
+
     if playdate.buttonJustPressed(playdate.kButtonB) then
         hangUp()
     elseif state == "failed" then
         if a then dial(target) end
     elseif state == "connected" or state == "closed" then
         local shown = now - dialStart >= DIAL_SCREEN_MIN_MS and now - connectedAt >= CHEER_MS
-        if a or shown then dialling = false end
+        if a or shown then
+            dialling = false
+            dialTones:stop()
+        end
     end
 end
 
